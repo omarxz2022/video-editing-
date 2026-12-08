@@ -6,3 +6,13 @@ plugins {
   alias(libs.plugins.secrets) apply false
   alias(libs.plugins.google.services) apply false
 }
+
+// Ensure debug.keystore exists on fresh GitHub clones without modifying tracked keystore files.
+run {
+  val debugKeystoreFile = rootProject.file("debug.keystore")
+  val debugKeystoreBase64 = rootProject.file("debug.keystore.base64")
+  if (!debugKeystoreFile.exists() && debugKeystoreBase64.exists()) {
+    val encoded = debugKeystoreBase64.readText().replace("\\s".toRegex(), "")
+    debugKeystoreFile.writeBytes(java.util.Base64.getDecoder().decode(encoded))
+  }
+}

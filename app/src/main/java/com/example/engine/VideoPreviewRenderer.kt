@@ -13,9 +13,11 @@ import android.opengl.GLES11Ext
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.view.Surface
+import com.example.model.CompositionLayer
 import com.example.model.MediaClip
 import com.example.model.PipClip
 import com.example.model.VideoProject
+import com.example.model.buildCompositionPlan
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -82,65 +84,128 @@ class VideoPreviewRenderer(
     }
     shaderEngine.ensureFbos(renderW, renderH)
 
-    // 1. Composite base canvas + main media + PIP + glowing text into FBO 0
-    shaderEngine.bindFbo(0)
     val bg = project.backgroundColorArgb.toInt()
-    GLES30.glClearColor(
-      Color.red(bg) / 255f,
-      Color.green(bg) / 255f,
-      Color.blue(bg) / 255f,
-      1f,
-    )
-    GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+    val bgR = Color.red(bg) / 255f
+    val bgG = Color.green(bg) / 255f
+    val bgB = Color.blue(bg) / 255f
 
     val activeMain = project.mainClips.firstOrNull { timeMs in it.startTimeMs..it.endTimeMs }
-    if (activeMain != null) {
-      drawMainClip(activeMain, timeMs, isPlaying, aspect)
-    } else {
-      mainVideoSource?.pauseIfPlaying()
-    }
+    if (activeMain == null) mainVideoSource?.pauseIfPlaying()
 
     val activePip = project.pipClips.firstOrNull { timeMs in it.startTimeMs..it.endTimeMs }
-    if (activePip != null) {
-      drawPipClip(activePip, timeMs, isPlaying, aspect)
-    } else {
-      pipVideoSource?.pauseIfPlaying()
-    }
+    if (activePip == null) pipVideoSource?.pauseIfPlaying()
 
-    val textBmp = textRenderer.renderTextLayer(renderW, renderH, project.textElements, timeMs)
-    if (textBmp != null) {
-      textTexId = shaderEngine.uploadBitmapTexture(textBmp, textTexId)
-      shaderEngine.drawAlphaOverlay(textTexId, flipY = true)
-    }
-
-    // 2. Apply active ShaderEventBlocks through ping-pong FBOs
-    var currentFboIndex = 0
+    val activeTexts = project.textElements.filter { timeMs in it.startTimeMs..it.endTimeMs }
     val activeShaders =
       project.shaderEvents
         .filter { timeMs in it.startTimeMs..it.endTimeMs }
         .sortedWith(compareBy({ it.trackRow }, { it.startTimeMs }))
 
-    for (fx in activeShaders) {
-      val nextFboIndex = 1 - currentFboIndex
-      val mix = fx.envelopeAt(timeMs)
-      if (mix > 0.005f) {
-        shaderEngine.bindFbo(nextFboIndex)
-        GLES30.glClearColor(0f, 0f, 0f, 0f)
+    val groups = buildCompositionPlan(project, activeMain, activePip, activeTexts, activeShaders)
+    val finalFboIndex = 2
+
+    if (groups.all { it.shaders.isEmpty() }) {
+      // Fast path: no shaders affect any visible layer
+      shaderEngine.bindFbo(2)
+      GLES30.glClearColor(bgR, bgG, bgB, 1f)
+      GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+      if (activeMain != null) drawMainClip(activeMain, timeMs, isPlaying, aspect)
+      if (activePip != null) drawPipClip(activePip, timeMs, isPlaying, aspect)
+      activeTexts.forEach { drawTextElement(renderW, renderH, it, timeMs) }
+    } else {
+      val drawLayer: (CompositionLayer) -> Unit = { layer ->
+        when (layer) {
+          CompositionLayer.Background -> Unit
+          is CompositionLayer.Main -> drawMainClip(layer.clip, timeMs, isPlaying, aspect)
+          is CompositionLayer.Pip -> drawPipClip(layer.clip, timeMs, isPlaying, aspect)
+          is CompositionLayer.Text -> drawTextElement(renderW, renderH, layer.element, timeMs)
+        }
+      }
+
+      val firstGroup = groups.first()
+      if (firstGroup.shaders.isEmpty()) {
+        shaderEngine.bindFbo(2)
+        GLES30.glClearColor(bgR, bgG, bgB, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-        shaderEngine.applyShaderPass(
-          shaderId = fx.shaderId,
-          inputTextureId = shaderEngine.getFboTexture(currentFboIndex),
-          width = renderW,
-          height = renderH,
-          iTimeSec = timeMs / 1000f,
-          effectMix = mix,
-          params = fx.paramsAt(timeMs),
-        )
-        currentFboIndex = nextFboIndex
+        firstGroup.layers.forEach(drawLayer)
+      } else {
+        shaderEngine.bindFbo(2)
+        GLES30.glClearColor(0f, 0f, 0f, 1f)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+
+        shaderEngine.bindFbo(0)
+        GLES30.glClearColor(bgR, bgG, bgB, 1f)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+        firstGroup.layers.forEach(drawLayer)
+
+        var currentFbo = 0
+        for (fx in firstGroup.shaders) {
+          val nextFbo = 1 - currentFbo
+          val mix = fx.envelopeAt(timeMs)
+          if (mix > 0.005f) {
+            shaderEngine.bindFbo(nextFbo)
+            GLES30.glClearColor(0f, 0f, 0f, 0f)
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+            shaderEngine.applyShaderPass(
+              shaderId = fx.shaderId,
+              inputTextureId = shaderEngine.getFboTexture(currentFbo),
+              width = renderW,
+              height = renderH,
+              iTimeSec = timeMs / 1000f,
+              effectMix = mix,
+              params = fx.paramsAt(timeMs),
+            )
+            currentFbo = nextFbo
+          }
+        }
+        shaderEngine.bindFbo(2)
+        shaderEngine.drawPassthrough(shaderEngine.getFboTexture(currentFbo), flipY = false)
+      }
+
+      for (group in groups.drop(1)) {
+        if (group.shaders.isEmpty()) {
+          shaderEngine.bindFbo(2)
+          group.layers.forEach(drawLayer)
+        } else {
+          shaderEngine.bindFbo(0)
+          GLES30.glClearColor(0f, 0f, 0f, 0f)
+          GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+          group.layers.forEach(drawLayer)
+
+          var currentFbo = 0
+          for (fx in group.shaders) {
+            val nextFbo = 1 - currentFbo
+            val mix = fx.envelopeAt(timeMs)
+            if (mix > 0.005f) {
+              shaderEngine.bindFbo(nextFbo)
+              GLES30.glClearColor(0f, 0f, 0f, 0f)
+              GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+              shaderEngine.applyShaderPass(
+                shaderId = fx.shaderId,
+                inputTextureId = shaderEngine.getFboTexture(currentFbo),
+                width = renderW,
+                height = renderH,
+                iTimeSec = timeMs / 1000f,
+                effectMix = mix,
+                params = fx.paramsAt(timeMs),
+              )
+              currentFbo = nextFbo
+            }
+          }
+          shaderEngine.bindFbo(2)
+          GLES30.glEnable(GLES30.GL_BLEND)
+          GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+          shaderEngine.drawPassthrough(
+            textureId = shaderEngine.getFboTexture(currentFbo),
+            flipY = false,
+            discardZeroAlpha = true,
+          )
+          GLES30.glDisable(GLES30.GL_BLEND)
+        }
       }
     }
 
-    // 3. Present final FBO to screen viewport (letterboxed/centered to fit GLSurfaceView cleanly)
+    // 3. Present final FBO to screen viewport (letterboxed/centered cleanly)
     GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
     GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
     GLES30.glClearColor(0.043f, 0.051f, 0.078f, 1f)
@@ -148,12 +213,40 @@ class VideoPreviewRenderer(
 
     val viewAspect = surfaceWidth.toFloat() / surfaceHeight.toFloat()
     shaderEngine.drawPassthrough(
-      textureId = shaderEngine.getFboTexture(currentFboIndex),
+      textureId = shaderEngine.getFboTexture(finalFboIndex),
       flipY = false,
       alpha = 1f,
       scale = 1f,
       texAspect = aspect,
       canvasAspect = viewAspect,
+    )
+  }
+
+  private fun drawTextElement(
+    renderW: Int,
+    renderH: Int,
+    el: com.example.model.TextElement,
+    timeMs: Long,
+  ) {
+    val bmp = textRenderer.renderSingleText(renderW, renderH, el, timeMs) ?: return
+    textTexId = shaderEngine.uploadBitmapTexture(bmp, textTexId)
+    val glowCol = el.glowColorAt(timeMs)
+    val pulseMul = el.pulseMultiplierAt(timeMs)
+    shaderEngine.drawTextGlowGodrays(
+      textureId = textTexId,
+      width = renderW,
+      height = renderH,
+      centerX = el.posX,
+      centerY = el.posY,
+      glowEnabled = el.glowEnabled,
+      glowIntensity = (el.glowIntensity * pulseMul).coerceIn(0f, 5f),
+      glowR = Color.red(glowCol) / 255f,
+      glowG = Color.green(glowCol) / 255f,
+      glowB = Color.blue(glowCol) / 255f,
+      godraysEnabled = el.glowGodraysEnabled,
+      godraysIntensity = (el.glowGodraysIntensity * pulseMul).coerceIn(0f, 5f),
+      godraysLength = el.glowGodraysLength,
+      godraysDecay = el.glowGodraysDecay,
     )
   }
 
@@ -170,7 +263,12 @@ class VideoPreviewRenderer(
       src.sync(clip.localPath, localPos, isPlaying, (clip.volume * alpha).coerceIn(0f, 1f))
       src.updateTexImage()
       GLES30.glEnable(GLES30.GL_BLEND)
-      GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+      GLES30.glBlendFuncSeparate(
+        GLES30.GL_SRC_ALPHA,
+        GLES30.GL_ONE_MINUS_SRC_ALPHA,
+        GLES30.GL_ONE,
+        GLES30.GL_ONE_MINUS_SRC_ALPHA,
+      )
       shaderEngine.drawOes(
         oesTextureId = src.textureId,
         stMatrix = src.stMatrix,
@@ -185,7 +283,12 @@ class VideoPreviewRenderer(
     } else {
       val (texId, imgAspect) = getOrLoadImageTexture(clip.localPath) ?: return
       GLES30.glEnable(GLES30.GL_BLEND)
-      GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+      GLES30.glBlendFuncSeparate(
+        GLES30.GL_SRC_ALPHA,
+        GLES30.GL_ONE_MINUS_SRC_ALPHA,
+        GLES30.GL_ONE,
+        GLES30.GL_ONE_MINUS_SRC_ALPHA,
+      )
       shaderEngine.drawPassthrough(
         textureId = texId,
         flipY = true,

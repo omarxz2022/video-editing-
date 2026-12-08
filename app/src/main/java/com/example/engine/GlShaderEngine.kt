@@ -34,18 +34,20 @@ class GlShaderEngine(private val context: Context) {
   private var oesBlitProgram = 0
   private var pipCompositeProgram = 0
   private var alphaBlendProgram = 0
+  private var textGlowGodraysProgram = 0
   private var noiseTextureId = 0
 
   private var fboWidth = 0
   private var fboHeight = 0
-  private val fboIds = IntArray(2)
-  private val fboTextures = IntArray(2)
+  private val fboIds = IntArray(3)
+  private val fboTextures = IntArray(3)
 
   fun init() {
     passthroughProgram = compileProgram(BASE_VERTEX_SHADER, PASSTHROUGH_FRAGMENT_SHADER)
     oesBlitProgram = compileProgram(OES_VERTEX_SHADER, OES_FRAGMENT_SHADER)
     pipCompositeProgram = compileProgram(BASE_VERTEX_SHADER, PIP_COMPOSITE_FRAGMENT_SHADER)
     alphaBlendProgram = compileProgram(BASE_VERTEX_SHADER, ALPHA_BLEND_FRAGMENT_SHADER)
+    textGlowGodraysProgram = compileProgram(BASE_VERTEX_SHADER, TEXT_GLOW_GODRAYS_FRAGMENT_SHADER)
     noiseTextureId = createNoiseTexture()
   }
 
@@ -57,10 +59,10 @@ class GlShaderEngine(private val context: Context) {
     deleteFbos()
     fboWidth = w
     fboHeight = h
-    GLES30.glGenFramebuffers(2, fboIds, 0)
-    GLES30.glGenTextures(2, fboTextures, 0)
+    GLES30.glGenFramebuffers(3, fboIds, 0)
+    GLES30.glGenTextures(3, fboTextures, 0)
 
-    for (i in 0..1) {
+    for (i in 0..2) {
       GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fboTextures[i])
       GLES30.glTexImage2D(
         GLES30.GL_TEXTURE_2D,
@@ -106,6 +108,7 @@ class GlShaderEngine(private val context: Context) {
     offsetY: Float = 0f,
     texAspect: Float = 1f,
     canvasAspect: Float = 1f,
+    discardZeroAlpha: Boolean = false,
   ) {
     GLES30.glUseProgram(passthroughProgram)
     GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
@@ -117,6 +120,10 @@ class GlShaderEngine(private val context: Context) {
     GLES30.glUniform2f(GLES30.glGetUniformLocation(passthroughProgram, "uOffset"), offsetX, offsetY)
     GLES30.glUniform1f(GLES30.glGetUniformLocation(passthroughProgram, "uTexAspect"), texAspect)
     GLES30.glUniform1f(GLES30.glGetUniformLocation(passthroughProgram, "uCanvasAspect"), canvasAspect)
+    GLES30.glUniform1f(
+      GLES30.glGetUniformLocation(passthroughProgram, "uDiscardZeroAlpha"),
+      if (discardZeroAlpha) 1f else 0f,
+    )
     drawQuad(passthroughProgram)
   }
 
@@ -160,7 +167,12 @@ class GlShaderEngine(private val context: Context) {
     canvasAspect: Float,
   ) {
     GLES30.glEnable(GLES30.GL_BLEND)
-    GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+    GLES30.glBlendFuncSeparate(
+      GLES30.GL_SRC_ALPHA,
+      GLES30.GL_ONE_MINUS_SRC_ALPHA,
+      GLES30.GL_ONE,
+      GLES30.GL_ONE_MINUS_SRC_ALPHA,
+    )
     GLES30.glUseProgram(pipCompositeProgram)
     GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
     GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, pipTextureId)
@@ -188,6 +200,45 @@ class GlShaderEngine(private val context: Context) {
     GLES30.glUniform1i(GLES30.glGetUniformLocation(alphaBlendProgram, "bitmap"), 0)
     GLES30.glUniform1f(GLES30.glGetUniformLocation(alphaBlendProgram, "uFlipY"), if (flipY) 1f else 0f)
     drawQuad(alphaBlendProgram)
+    GLES30.glDisable(GLES30.GL_BLEND)
+  }
+
+  fun drawTextGlowGodrays(
+    textureId: Int,
+    width: Int,
+    height: Int,
+    centerX: Float,
+    centerY: Float,
+    glowEnabled: Boolean,
+    glowIntensity: Float,
+    glowR: Float,
+    glowG: Float,
+    glowB: Float,
+    godraysEnabled: Boolean,
+    godraysIntensity: Float,
+    godraysLength: Float,
+    godraysDecay: Float,
+  ) {
+    if (textGlowGodraysProgram == 0) {
+      drawAlphaOverlay(textureId, flipY = true)
+      return
+    }
+    GLES30.glEnable(GLES30.GL_BLEND)
+    GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+    GLES30.glUseProgram(textGlowGodraysProgram)
+    GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textureId)
+    GLES30.glUniform1i(GLES30.glGetUniformLocation(textGlowGodraysProgram, "bitmap"), 0)
+    GLES30.glUniform2f(GLES30.glGetUniformLocation(textGlowGodraysProgram, "openfl_TextureSize"), width.toFloat(), height.toFloat())
+    GLES30.glUniform2f(GLES30.glGetUniformLocation(textGlowGodraysProgram, "uCenter"), centerX, 1f - centerY)
+    GLES30.glUniform1f(GLES30.glGetUniformLocation(textGlowGodraysProgram, "uGlowEnabled"), if (glowEnabled) 1f else 0f)
+    GLES30.glUniform1f(GLES30.glGetUniformLocation(textGlowGodraysProgram, "uGlowIntensity"), glowIntensity)
+    GLES30.glUniform3f(GLES30.glGetUniformLocation(textGlowGodraysProgram, "uGlowColor"), glowR, glowG, glowB)
+    GLES30.glUniform1f(GLES30.glGetUniformLocation(textGlowGodraysProgram, "uGodraysEnabled"), if (godraysEnabled) 1f else 0f)
+    GLES30.glUniform1f(GLES30.glGetUniformLocation(textGlowGodraysProgram, "uGodraysIntensity"), godraysIntensity)
+    GLES30.glUniform1f(GLES30.glGetUniformLocation(textGlowGodraysProgram, "uGodraysLength"), godraysLength)
+    GLES30.glUniform1f(GLES30.glGetUniformLocation(textGlowGodraysProgram, "uGodraysDecay"), godraysDecay)
+    drawQuad(textGlowGodraysProgram)
     GLES30.glDisable(GLES30.GL_BLEND)
   }
 
@@ -358,10 +409,10 @@ class GlShaderEngine(private val context: Context) {
   }
 
   private fun deleteFbos() {
-    if (fboIds[0] != 0) GLES30.glDeleteFramebuffers(2, fboIds, 0)
-    if (fboTextures[0] != 0) GLES30.glDeleteTextures(2, fboTextures, 0)
-    fboIds[0] = 0; fboIds[1] = 0
-    fboTextures[0] = 0; fboTextures[1] = 0
+    if (fboIds[0] != 0) GLES30.glDeleteFramebuffers(3, fboIds, 0)
+    if (fboTextures[0] != 0) GLES30.glDeleteTextures(3, fboTextures, 0)
+    fboIds[0] = 0; fboIds[1] = 0; fboIds[2] = 0
+    fboTextures[0] = 0; fboTextures[1] = 0; fboTextures[2] = 0
   }
 
   fun release() {
@@ -372,6 +423,7 @@ class GlShaderEngine(private val context: Context) {
     if (oesBlitProgram != 0) GLES30.glDeleteProgram(oesBlitProgram)
     if (pipCompositeProgram != 0) GLES30.glDeleteProgram(pipCompositeProgram)
     if (alphaBlendProgram != 0) GLES30.glDeleteProgram(alphaBlendProgram)
+    if (textGlowGodraysProgram != 0) GLES30.glDeleteProgram(textGlowGodraysProgram)
     if (noiseTextureId != 0) GLES30.glDeleteTextures(1, intArrayOf(noiseTextureId), 0)
   }
 
@@ -407,6 +459,7 @@ class GlShaderEngine(private val context: Context) {
       uniform vec2 uOffset;
       uniform float uTexAspect;
       uniform float uCanvasAspect;
+      uniform float uDiscardZeroAlpha;
       out vec4 fragColor;
       void main() {
           vec2 uv = vTexCoord;
@@ -424,7 +477,11 @@ class GlShaderEngine(private val context: Context) {
               return;
           }
           vec4 c = texture(bitmap, sampleUV);
-          fragColor = vec4(c.rgb, c.a * uAlpha);
+          float outA = c.a * uAlpha;
+          if (uDiscardZeroAlpha > 0.5 && outA <= 0.002) {
+              discard;
+          }
+          fragColor = vec4(c.rgb, outA);
       }
     """
 
@@ -525,6 +582,82 @@ class GlShaderEngine(private val context: Context) {
           vec2 uv = vTexCoord;
           if (uFlipY > 0.5) uv.y = 1.0 - uv.y;
           fragColor = texture(bitmap, uv);
+      }
+    """
+
+    private const val TEXT_GLOW_GODRAYS_FRAGMENT_SHADER = """#version 300 es
+      precision highp float;
+      in vec2 vTexCoord;
+      uniform sampler2D bitmap;
+      uniform vec2 openfl_TextureSize;
+      uniform vec2 uCenter;
+      uniform float uGlowEnabled;
+      uniform float uGlowIntensity;
+      uniform vec3 uGlowColor;
+      uniform float uGodraysEnabled;
+      uniform float uGodraysIntensity;
+      uniform float uGodraysLength;
+      uniform float uGodraysDecay;
+      out vec4 fragColor;
+
+      void main() {
+          vec2 uv = vTexCoord;
+          vec2 sampleUV = vec2(uv.x, 1.0 - uv.y);
+          vec4 base = texture(bitmap, sampleUV);
+
+          vec3 totalGlow = vec3(0.0);
+          float glowAlphaAccum = 0.0;
+
+          if (uGlowEnabled > 0.5) {
+              vec2 px = 1.0 / max(openfl_TextureSize, vec2(1.0));
+              vec4 sum = vec4(0.0);
+              for (int r = 1; r <= 3; r++) {
+                  float rad = float(r) * (4.5 + uGlowIntensity * 3.5);
+                  float w = 1.0 / float(r);
+                  for (int a = 0; a < 12; a++) {
+                      float ang = float(a) * 0.52359877;
+                      vec2 off = vec2(cos(ang), sin(ang)) * px * rad;
+                      vec4 s = texture(bitmap, clamp(sampleUV + off, 0.0, 1.0));
+                      sum += vec4(s.rgb * s.a, s.a) * w;
+                  }
+              }
+              sum /= 22.0;
+              vec3 bloomTint = mix(sum.rgb, uGlowColor * sum.a, 0.55);
+              totalGlow += bloomTint * (uGlowIntensity * 1.45);
+              glowAlphaAccum = clamp(sum.a * (0.45 + uGlowIntensity * 0.55), 0.0, 1.0);
+          }
+
+          vec3 raysRgb = vec3(0.0);
+          float raysAlpha = 0.0;
+          if (uGodraysEnabled > 0.5) {
+              const int NSAMPLES = 36;
+              vec2 tc = uv;
+              vec2 delta = (tc - uCenter) * (uGodraysLength / float(NSAMPLES));
+              float illum = 1.0;
+              vec3 accRgb = vec3(0.0);
+              float accA = 0.0;
+              float decayClamped = clamp(uGodraysDecay, 0.80, 0.985);
+              for (int i = 0; i < NSAMPLES; i++) {
+                  tc -= delta;
+                  if (tc.x >= 0.0 && tc.x <= 1.0 && tc.y >= 0.0 && tc.y <= 1.0) {
+                      vec4 s = texture(bitmap, vec2(tc.x, 1.0 - tc.y));
+                      float w = illum * (uGodraysIntensity * 0.16);
+                      accRgb += s.rgb * s.a * w;
+                      accA += s.a * w;
+                  }
+                  illum *= decayClamped;
+              }
+              raysRgb = mix(accRgb, uGlowColor * accA, 0.45);
+              raysAlpha = clamp(accA, 0.0, 1.0);
+          }
+
+          vec3 coreRgb = base.rgb * base.a;
+          if (uGlowEnabled > 0.5 && base.a > 0.05) {
+              coreRgb += uGlowColor * base.a * clamp((uGlowIntensity - 0.3) * 0.40, 0.0, 0.85);
+          }
+          vec3 finalRgb = clamp(coreRgb + totalGlow + raysRgb, 0.0, 1.0);
+          float finalA = clamp(max(base.a, max(glowAlphaAccum, raysAlpha)), 0.0, 1.0);
+          fragColor = vec4(finalRgb, finalA);
       }
     """
   }

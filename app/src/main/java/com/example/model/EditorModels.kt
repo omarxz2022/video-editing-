@@ -92,9 +92,14 @@ data class MediaClip(
   val volume: Float = 1f,
   val fadeInMs: Long = 0L,
   val fadeOutMs: Long = 0L,
+  val affectedByEffects: Boolean = true,
+  val allowedEffectIds: Set<String>? = null,
 ) {
   val endTimeMs: Long
     get() = startTimeMs + durationMs
+
+  fun isAffectedBy(shaderEventId: String): Boolean =
+    isLayerAffectedByShader(affectedByEffects, allowedEffectIds, shaderEventId)
 }
 
 data class PipClip(
@@ -116,9 +121,14 @@ data class PipClip(
   val borderColorArgb: Long = 0xFF00E5FF,
   val fadeInMs: Long = 200L,
   val fadeOutMs: Long = 200L,
+  val affectedByEffects: Boolean = true,
+  val allowedEffectIds: Set<String>? = null,
 ) {
   val endTimeMs: Long
     get() = startTimeMs + durationMs
+
+  fun isAffectedBy(shaderEventId: String): Boolean =
+    isLayerAffectedByShader(affectedByEffects, allowedEffectIds, shaderEventId)
 }
 
 data class TextElement(
@@ -142,9 +152,60 @@ data class TextElement(
   val fadeInMs: Long = 300L,
   val fadeOutMs: Long = 300L,
   val pulseGlow: Boolean = true,
+  val pulseSpeed: Float = 1.0f,
+  val affectedByEffects: Boolean = true,
+  val allowedEffectIds: Set<String>? = null,
+  val colorIntervalEnabled: Boolean = false,
+  val endTextColorArgb: Long = 0xFFFFB300,
+  val endGlowColorArgb: Long = 0xFFFF5500,
+  val glowGodraysEnabled: Boolean = false,
+  val glowGodraysIntensity: Float = 1.3f,
+  val glowGodraysLength: Float = 0.85f,
+  val glowGodraysDecay: Float = 0.94f,
 ) {
   val endTimeMs: Long
     get() = startTimeMs + durationMs
+
+  fun isAffectedBy(shaderEventId: String): Boolean =
+    isLayerAffectedByShader(affectedByEffects, allowedEffectIds, shaderEventId)
+
+  fun colorProgressAt(timeMs: Long): Float {
+    val dur = durationMs.coerceAtLeast(1L).toFloat()
+    return ((timeMs - startTimeMs).toFloat() / dur).coerceIn(0f, 1f)
+  }
+
+  fun textColorAt(timeMs: Long): Int {
+    if (!colorIntervalEnabled) return textColorArgb.toInt()
+    return lerpArgb(textColorArgb.toInt(), endTextColorArgb.toInt(), colorProgressAt(timeMs))
+  }
+
+  fun glowColorAt(timeMs: Long): Int {
+    if (!colorIntervalEnabled) return glowColorArgb.toInt()
+    return lerpArgb(glowColorArgb.toInt(), endGlowColorArgb.toInt(), colorProgressAt(timeMs))
+  }
+
+  fun pulseMultiplierAt(timeMs: Long): Float {
+    if (!pulseGlow) return 1f
+    val phase = (timeMs - startTimeMs) * 0.0055f * pulseSpeed.coerceIn(0.2f, 4f)
+    return 0.85f + 0.45f * kotlin.math.sin(phase)
+  }
+
+  private fun lerpArgb(start: Int, end: Int, t: Float): Int {
+    val f = t.coerceIn(0f, 1f)
+    val sa = (start ushr 24) and 0xFF
+    val sr = (start ushr 16) and 0xFF
+    val sg = (start ushr 8) and 0xFF
+    val sb = start and 0xFF
+    val ea = (end ushr 24) and 0xFF
+    val er = (end ushr 16) and 0xFF
+    val eg = (end ushr 8) and 0xFF
+    val eb = end and 0xFF
+    val a = (sa + (ea - sa) * f).toInt().coerceIn(0, 255)
+    val r = (sr + (er - sr) * f).toInt().coerceIn(0, 255)
+    val g = (sg + (eg - sg) * f).toInt().coerceIn(0, 255)
+    val b = (sb + (eb - sb) * f).toInt().coerceIn(0, 255)
+    return (a shl 24) or (r shl 16) or (g shl 8) or b
+  }
 }
 
 enum class IntervalEasing(val label: String) {
@@ -256,6 +317,8 @@ data class VideoProject(
   val aspectRatio: AspectRatioPreset = AspectRatioPreset.PORTRAIT_9_16,
   val fps: Int = 60,
   val backgroundColorArgb: Long = 0xFF000000,
+  val bgAffectedByEffects: Boolean = true,
+  val bgAllowedEffectIds: Set<String>? = null,
   val minCanvasDurationMs: Long = 10000L,
   val mainClips: List<MediaClip> = emptyList(),
   val pipClips: List<PipClip> = emptyList(),
@@ -263,6 +326,9 @@ data class VideoProject(
   val shaderEvents: List<ShaderEventBlock> = emptyList(),
   val audioClips: List<AudioTrackClip> = emptyList(),
 ) {
+  fun isBgAffectedBy(shaderEventId: String): Boolean =
+    isLayerAffectedByShader(bgAffectedByEffects, bgAllowedEffectIds, shaderEventId)
+
   val totalDurationMs: Long
     get() {
       val maxEnd =
@@ -276,6 +342,71 @@ data class VideoProject(
           .maxOrNull() ?: 0L
       return maxOf(maxEnd, if (mainClips.isEmpty()) minCanvasDurationMs else 2000L)
     }
+}
+
+fun isLayerAffectedByShader(
+  affectedByEffects: Boolean,
+  allowedEffectIds: Set<String>?,
+  shaderEventId: String,
+): Boolean {
+  if (!affectedByEffects) return false
+  return allowedEffectIds == null || shaderEventId in allowedEffectIds
+}
+
+sealed interface CompositionLayer {
+  data object Background : CompositionLayer
+  data class Main(val clip: MediaClip) : CompositionLayer
+  data class Pip(val clip: PipClip) : CompositionLayer
+  data class Text(val element: TextElement) : CompositionLayer
+}
+
+data class CompositionGroup(
+  val layers: List<CompositionLayer>,
+  val shaders: List<ShaderEventBlock>,
+)
+
+fun buildCompositionPlan(
+  project: VideoProject,
+  activeMain: MediaClip?,
+  activePip: PipClip?,
+  activeTexts: List<TextElement>,
+  activeShaders: List<ShaderEventBlock>,
+): List<CompositionGroup> {
+  val entries = buildList {
+    add(CompositionLayer.Background to activeShaders.filter { project.isBgAffectedBy(it.id) })
+    if (activeMain != null) {
+      add(CompositionLayer.Main(activeMain) to activeShaders.filter { activeMain.isAffectedBy(it.id) })
+    }
+    if (activePip != null) {
+      add(CompositionLayer.Pip(activePip) to activeShaders.filter { activePip.isAffectedBy(it.id) })
+    }
+    activeTexts.forEach { text ->
+      add(CompositionLayer.Text(text) to activeShaders.filter { text.isAffectedBy(it.id) })
+    }
+  }
+
+  val groups = mutableListOf<CompositionGroup>()
+  var currentLayers = mutableListOf<CompositionLayer>()
+  var currentShaders: List<ShaderEventBlock>? = null
+  var currentKey: List<String>? = null
+
+  for ((layer, shaders) in entries) {
+    val key = shaders.map { it.id }
+    if (currentKey == null || key == currentKey) {
+      currentLayers.add(layer)
+      currentShaders = shaders
+      currentKey = key
+    } else {
+      groups.add(CompositionGroup(currentLayers, currentShaders.orEmpty()))
+      currentLayers = mutableListOf(layer)
+      currentShaders = shaders
+      currentKey = key
+    }
+  }
+  if (currentLayers.isNotEmpty()) {
+    groups.add(CompositionGroup(currentLayers, currentShaders.orEmpty()))
+  }
+  return groups
 }
 
 sealed interface TimelineSelection {

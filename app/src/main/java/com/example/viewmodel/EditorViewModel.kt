@@ -378,6 +378,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     aspectRatio: AspectRatioPreset,
     fps: Int,
     bgColorArgb: Long,
+    bgAffectedByEffects: Boolean,
+    bgAllowedEffectIds: Set<String>?,
     minDurationMs: Long,
   ) {
     mutateProject(recordUndo = true) {
@@ -385,6 +387,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         aspectRatio = aspectRatio,
         fps = fps,
         backgroundColorArgb = bgColorArgb,
+        bgAffectedByEffects = bgAffectedByEffects,
+        bgAllowedEffectIds = bgAllowedEffectIds,
         minCanvasDurationMs = minDurationMs.coerceIn(2000L, 600_000L),
       )
     }
@@ -478,7 +482,16 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             )
           }
         mutateProject(recordUndo = true) { p ->
-          p.copy(shaderEvents = p.shaderEvents.flatMap { if (it.id == c.id) listOf(first, second) else listOf(it) })
+          val addIdIfPresent = { ids: Set<String>? ->
+            if (ids != null && c.id in ids) ids + second.id else ids
+          }
+          p.copy(
+            bgAllowedEffectIds = addIdIfPresent(p.bgAllowedEffectIds),
+            mainClips = p.mainClips.map { it.copy(allowedEffectIds = addIdIfPresent(it.allowedEffectIds)) },
+            pipClips = p.pipClips.map { it.copy(allowedEffectIds = addIdIfPresent(it.allowedEffectIds)) },
+            textElements = p.textElements.map { it.copy(allowedEffectIds = addIdIfPresent(it.allowedEffectIds)) },
+            shaderEvents = p.shaderEvents.flatMap { if (it.id == c.id) listOf(first, second) else listOf(it) },
+          )
         }
       }
       is TimelineSelection.AudioSelected -> {
@@ -546,7 +559,16 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
       is TimelineSelection.TextSelected ->
         mutateProject(recordUndo = true) { p -> p.copy(textElements = p.textElements.filterNot { it.id == sel.id }) }
       is TimelineSelection.ShaderSelected ->
-        mutateProject(recordUndo = true) { p -> p.copy(shaderEvents = p.shaderEvents.filterNot { it.id == sel.id }) }
+        mutateProject(recordUndo = true) { p ->
+          val removeId = { ids: Set<String>? -> ids?.minus(sel.id) }
+          p.copy(
+            bgAllowedEffectIds = removeId(p.bgAllowedEffectIds),
+            mainClips = p.mainClips.map { it.copy(allowedEffectIds = removeId(it.allowedEffectIds)) },
+            pipClips = p.pipClips.map { it.copy(allowedEffectIds = removeId(it.allowedEffectIds)) },
+            textElements = p.textElements.map { it.copy(allowedEffectIds = removeId(it.allowedEffectIds)) },
+            shaderEvents = p.shaderEvents.filterNot { it.id == sel.id },
+          )
+        }
       is TimelineSelection.AudioSelected ->
         mutateProject(recordUndo = true) { p -> p.copy(audioClips = p.audioClips.filterNot { it.id == sel.id }) }
       TimelineSelection.None -> Unit

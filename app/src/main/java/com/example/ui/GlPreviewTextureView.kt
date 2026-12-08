@@ -186,9 +186,16 @@ private class GlRenderThread(
         intArrayOf(EGL14.EGL_NONE),
         0,
       )
-    if (eglSurface == EGL14.EGL_NO_SURFACE) return false
+    if (eglSurface == EGL14.EGL_NO_SURFACE) {
+      releaseEgl()
+      return false
+    }
 
-    return EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)
+    if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
+      releaseEgl()
+      return false
+    }
+    return true
   }
 
   private fun releaseEgl() {
@@ -197,7 +204,6 @@ private class GlRenderThread(
       if (eglSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(eglDisplay, eglSurface)
       if (eglContext != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(eglDisplay, eglContext)
       EGL14.eglReleaseThread()
-      EGL14.eglTerminate(eglDisplay)
     }
     eglDisplay = EGL14.EGL_NO_DISPLAY
     eglContext = EGL14.EGL_NO_CONTEXT

@@ -523,6 +523,7 @@ fun StudioEditorScreen(
       if (el != null) {
         TextEditorSheet(
           element = el,
+          shaderEvents = project.shaderEvents,
           onUpdate = { viewModel.updateTextElement(it) },
           onDismiss = { viewModel.openSheet(EditorSheet.NONE) },
         )
@@ -534,6 +535,7 @@ fun StudioEditorScreen(
       if (pip != null) {
         PipParamsSheet(
           pip = pip,
+          shaderEvents = project.shaderEvents,
           onUpdate = { viewModel.updatePipClip(it) },
           onDismiss = { viewModel.openSheet(EditorSheet.NONE) },
         )
@@ -545,6 +547,7 @@ fun StudioEditorScreen(
       if (clip != null) {
         MainClipParamsSheet(
           clip = clip,
+          shaderEvents = project.shaderEvents,
           onUpdate = { viewModel.updateMainClip(it) },
           onDismiss = { viewModel.openSheet(EditorSheet.NONE) },
         )
@@ -564,7 +567,9 @@ fun StudioEditorScreen(
     EditorSheet.CANVAS_SETTINGS -> {
       CanvasSettingsSheet(
         project = project,
-        onApply = { ratio, fps, bg, dur -> viewModel.updateCanvasSettings(ratio, fps, bg, dur) },
+        onApply = { ratio, fps, bg, bgFx, bgAllowedIds, dur ->
+          viewModel.updateCanvasSettings(ratio, fps, bg, bgFx, bgAllowedIds, dur)
+        },
         onDismiss = { viewModel.openSheet(EditorSheet.NONE) },
       )
     }

@@ -217,6 +217,8 @@ class ProjectRepository(private val context: Context) {
     root.put("aspectRatio", p.aspectRatio.name)
     root.put("fps", p.fps)
     root.put("backgroundColorArgb", p.backgroundColorArgb)
+    root.put("bgAffectedByEffects", p.bgAffectedByEffects)
+    p.bgAllowedEffectIds?.let { ids -> root.put("bgAllowedEffectIds", JSONArray(ids.toList())) }
     root.put("minCanvasDurationMs", p.minCanvasDurationMs)
 
     root.put(
@@ -239,6 +241,8 @@ class ProjectRepository(private val context: Context) {
               put("volume", c.volume.toDouble())
               put("fadeInMs", c.fadeInMs)
               put("fadeOutMs", c.fadeOutMs)
+              put("affectedByEffects", c.affectedByEffects)
+              c.allowedEffectIds?.let { ids -> put("allowedEffectIds", JSONArray(ids.toList())) }
             },
           )
         }
@@ -269,6 +273,8 @@ class ProjectRepository(private val context: Context) {
               put("borderColorArgb", c.borderColorArgb)
               put("fadeInMs", c.fadeInMs)
               put("fadeOutMs", c.fadeOutMs)
+              put("affectedByEffects", c.affectedByEffects)
+              c.allowedEffectIds?.let { ids -> put("allowedEffectIds", JSONArray(ids.toList())) }
             },
           )
         }
@@ -301,6 +307,16 @@ class ProjectRepository(private val context: Context) {
               put("fadeInMs", t.fadeInMs)
               put("fadeOutMs", t.fadeOutMs)
               put("pulseGlow", t.pulseGlow)
+              put("pulseSpeed", t.pulseSpeed.toDouble())
+              put("affectedByEffects", t.affectedByEffects)
+              t.allowedEffectIds?.let { ids -> put("allowedEffectIds", JSONArray(ids.toList())) }
+              put("colorIntervalEnabled", t.colorIntervalEnabled)
+              put("endTextColorArgb", t.endTextColorArgb)
+              put("endGlowColorArgb", t.endGlowColorArgb)
+              put("glowGodraysEnabled", t.glowGodraysEnabled)
+              put("glowGodraysIntensity", t.glowGodraysIntensity.toDouble())
+              put("glowGodraysLength", t.glowGodraysLength.toDouble())
+              put("glowGodraysDecay", t.glowGodraysDecay.toDouble())
             },
           )
         }
@@ -381,6 +397,8 @@ class ProjectRepository(private val context: Context) {
           volume = o.optDouble("volume", 1.0).toFloat(),
           fadeInMs = o.optLong("fadeInMs", 0L),
           fadeOutMs = o.optLong("fadeOutMs", 0L),
+          affectedByEffects = o.optBoolean("affectedByEffects", true),
+          allowedEffectIds = readOptionalStringSet(o, "allowedEffectIds"),
         )
       }
 
@@ -407,6 +425,8 @@ class ProjectRepository(private val context: Context) {
           borderColorArgb = o.optLong("borderColorArgb", 0xFF00E5FF),
           fadeInMs = o.optLong("fadeInMs", 200L),
           fadeOutMs = o.optLong("fadeOutMs", 200L),
+          affectedByEffects = o.optBoolean("affectedByEffects", true),
+          allowedEffectIds = readOptionalStringSet(o, "allowedEffectIds"),
         )
       }
 
@@ -435,6 +455,16 @@ class ProjectRepository(private val context: Context) {
           fadeInMs = o.optLong("fadeInMs", 300L),
           fadeOutMs = o.optLong("fadeOutMs", 300L),
           pulseGlow = o.optBoolean("pulseGlow", true),
+          pulseSpeed = o.optDouble("pulseSpeed", 1.0).toFloat(),
+          affectedByEffects = o.optBoolean("affectedByEffects", true),
+          allowedEffectIds = readOptionalStringSet(o, "allowedEffectIds"),
+          colorIntervalEnabled = o.optBoolean("colorIntervalEnabled", false),
+          endTextColorArgb = o.optLong("endTextColorArgb", 0xFFFFB300),
+          endGlowColorArgb = o.optLong("endGlowColorArgb", 0xFFFF5500),
+          glowGodraysEnabled = o.optBoolean("glowGodraysEnabled", false),
+          glowGodraysIntensity = o.optDouble("glowGodraysIntensity", 1.3).toFloat(),
+          glowGodraysLength = o.optDouble("glowGodraysLength", 0.85).toFloat(),
+          glowGodraysDecay = o.optDouble("glowGodraysDecay", 0.94).toFloat(),
         )
       }
 
@@ -496,6 +526,8 @@ class ProjectRepository(private val context: Context) {
       aspectRatio = AspectRatioPreset.valueOf(root.optString("aspectRatio", AspectRatioPreset.PORTRAIT_9_16.name)),
       fps = root.optInt("fps", 60),
       backgroundColorArgb = root.optLong("backgroundColorArgb", 0xFF000000),
+      bgAffectedByEffects = root.optBoolean("bgAffectedByEffects", true),
+      bgAllowedEffectIds = readOptionalStringSet(root, "bgAllowedEffectIds"),
       minCanvasDurationMs = root.optLong("minCanvasDurationMs", 10000L),
       mainClips = mainClips,
       pipClips = pipClips,
@@ -503,6 +535,15 @@ class ProjectRepository(private val context: Context) {
       shaderEvents = shaderEvents,
       audioClips = audioClips,
     )
+  }
+
+  private fun readOptionalStringSet(obj: JSONObject, key: String): Set<String>? {
+    val arr = obj.optJSONArray(key) ?: return null
+    return buildSet {
+      for (i in 0 until arr.length()) {
+        add(arr.getString(i))
+      }
+    }
   }
 }
 

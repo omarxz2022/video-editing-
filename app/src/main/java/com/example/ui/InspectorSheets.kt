@@ -106,6 +106,8 @@ private val ColorSwatches =
   listOf(
     0xFFFFFFFFL,
     0xFFFF1E1EL,
+    0xFF8B0000L,
+    0xFFFF5500L,
     0xFFFFB300L,
     0xFF00E5FFL,
     0xFF06D6A0L,
@@ -588,6 +590,7 @@ private fun filterNumericInput(input: String): String {
 @Composable
 fun TextEditorSheet(
   element: TextElement,
+  shaderEvents: List<ShaderEventBlock>,
   onUpdate: (TextElement) -> Unit,
   onDismiss: () -> Unit,
 ) {
@@ -688,13 +691,83 @@ fun TextEditorSheet(
         }
       }
 
-      Spacer(modifier = Modifier.height(12.dp))
-      Text("Text Color", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+      Spacer(modifier = Modifier.height(10.dp))
+      LayerEffectsSelectorCard(
+        label = "Affected by Events / Effects",
+        subtitle = "Choose which timeline shaders & shake affect this text",
+        affectedByEffects = element.affectedByEffects,
+        allowedEffectIds = element.allowedEffectIds,
+        shaderEvents = shaderEvents,
+        testTag = "text_affected_by_effects_switch",
+        onUpdateEffects = { enabled, allowed ->
+          onUpdate(element.copy(affectedByEffects = enabled, allowedEffectIds = allowed))
+        },
+      )
+
+      Spacer(modifier = Modifier.height(10.dp))
+      Text("Start Text Color", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
       Spacer(modifier = Modifier.height(6.dp))
       ColorSwatchRow(
         selectedArgb = element.textColorArgb,
         onSelect = { onUpdate(element.copy(textColorArgb = it)) },
       )
+
+      Spacer(modifier = Modifier.height(10.dp))
+      Column(
+        modifier =
+          Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(StudioSurfaceElevated)
+            .border(
+              1.dp,
+              if (element.colorIntervalEnabled) PrismCyan.copy(alpha = 0.65f) else StudioBorder,
+              RoundedCornerShape(14.dp),
+            )
+            .padding(12.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Color Interval Over Time",
+              style = MaterialTheme.typography.titleMedium,
+              color = if (element.colorIntervalEnabled) PrismCyan else TextPrimary,
+            )
+            Text(
+              text = "Shift text & glow color from Start → End as time passes",
+              style = MaterialTheme.typography.bodyMedium,
+              color = TextSecondary,
+            )
+          }
+          Spacer(modifier = Modifier.width(8.dp))
+          Switch(
+            checked = element.colorIntervalEnabled,
+            onCheckedChange = { onUpdate(element.copy(colorIntervalEnabled = it)) },
+            colors = SwitchDefaults.colors(checkedThumbColor = StudioBg, checkedTrackColor = PrismCyan),
+            modifier = Modifier.testTag("text_color_interval_switch"),
+          )
+        }
+
+        if (element.colorIntervalEnabled) {
+          Spacer(modifier = Modifier.height(8.dp))
+          Text("End Text Color", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+          Spacer(modifier = Modifier.height(4.dp))
+          ColorSwatchRow(
+            selectedArgb = element.endTextColorArgb,
+            onSelect = { onUpdate(element.copy(endTextColorArgb = it)) },
+          )
+          Spacer(modifier = Modifier.height(6.dp))
+          Text("End Glow Color", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+          Spacer(modifier = Modifier.height(4.dp))
+          ColorSwatchRow(
+            selectedArgb = element.endGlowColorArgb,
+            onSelect = { onUpdate(element.copy(endGlowColorArgb = it)) },
+          )
+        }
+      }
 
       Spacer(modifier = Modifier.height(10.dp))
       LabeledSlider(
@@ -712,15 +785,18 @@ fun TextEditorSheet(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Text("Glowing Effect", style = MaterialTheme.typography.titleMedium, color = PrismAmber)
+        Text("Glowing Effect (Bright Bloom)", style = MaterialTheme.typography.titleMedium, color = PrismAmber)
         Switch(
           checked = element.glowEnabled,
           onCheckedChange = { onUpdate(element.copy(glowEnabled = it)) },
           colors = SwitchDefaults.colors(checkedThumbColor = StudioBg, checkedTrackColor = PrismAmber),
+          modifier = Modifier.testTag("text_glow_switch"),
         )
       }
 
       if (element.glowEnabled) {
+        Text("Start Glow Color", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+        Spacer(modifier = Modifier.height(4.dp))
         ColorSwatchRow(
           selectedArgb = element.glowColorArgb,
           onSelect = { onUpdate(element.copy(glowColorArgb = it)) },
@@ -734,10 +810,10 @@ fun TextEditorSheet(
           onValueChange = { onUpdate(element.copy(glowRadius = it)) },
         )
         LabeledSlider(
-          label = "Glow Intensity",
+          label = "Glow Brightness",
           value = element.glowIntensity,
           min = 0.2f,
-          max = 2.5f,
+          max = 3.5f,
           formatValue = { String.format("%.2f", it) },
           onValueChange = { onUpdate(element.copy(glowIntensity = it)) },
         )
@@ -746,14 +822,95 @@ fun TextEditorSheet(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          Text("Pulse Glow", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+          Text("Pulse Glow & Brightness", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
           Switch(
             checked = element.pulseGlow,
             onCheckedChange = { onUpdate(element.copy(pulseGlow = it)) },
+            colors = SwitchDefaults.colors(checkedThumbColor = StudioBg, checkedTrackColor = PrismAmber),
+            modifier = Modifier.testTag("text_pulse_switch"),
+          )
+        }
+        if (element.pulseGlow) {
+          LabeledSlider(
+            label = "Pulse Speed",
+            value = element.pulseSpeed,
+            min = 0.3f,
+            max = 3.0f,
+            formatValue = { String.format("%.2fx", it) },
+            onValueChange = { onUpdate(element.copy(pulseSpeed = it)) },
           )
         }
       }
 
+      Spacer(modifier = Modifier.height(8.dp))
+      Column(
+        modifier =
+          Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(StudioSurfaceElevated)
+            .border(
+              1.dp,
+              if (element.glowGodraysEnabled) PrismAmber.copy(alpha = 0.65f) else StudioBorder,
+              RoundedCornerShape(14.dp),
+            )
+            .padding(12.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Text Glow Godrays",
+              style = MaterialTheme.typography.titleMedium,
+              color = if (element.glowGodraysEnabled) PrismAmber else TextPrimary,
+            )
+            Text(
+              text = "Volumetric light rays radiating from glowing text",
+              style = MaterialTheme.typography.bodyMedium,
+              color = TextSecondary,
+            )
+          }
+          Spacer(modifier = Modifier.width(8.dp))
+          Switch(
+            checked = element.glowGodraysEnabled,
+            onCheckedChange = { onUpdate(element.copy(glowGodraysEnabled = it)) },
+            colors = SwitchDefaults.colors(checkedThumbColor = StudioBg, checkedTrackColor = PrismAmber),
+            modifier = Modifier.testTag("text_godrays_switch"),
+          )
+        }
+
+        if (element.glowGodraysEnabled) {
+          Spacer(modifier = Modifier.height(6.dp))
+          LabeledSlider(
+            label = "Godrays Intensity",
+            value = element.glowGodraysIntensity,
+            min = 0.2f,
+            max = 3.0f,
+            formatValue = { String.format("%.2f", it) },
+            onValueChange = { onUpdate(element.copy(glowGodraysIntensity = it)) },
+          )
+          LabeledSlider(
+            label = "Ray Length",
+            value = element.glowGodraysLength,
+            min = 0.2f,
+            max = 1.4f,
+            formatValue = { String.format("%.2f", it) },
+            onValueChange = { onUpdate(element.copy(glowGodraysLength = it)) },
+          )
+          LabeledSlider(
+            label = "Ray Decay",
+            value = element.glowGodraysDecay,
+            min = 0.84f,
+            max = 0.98f,
+            formatValue = { String.format("%.2f", it) },
+            onValueChange = { onUpdate(element.copy(glowGodraysDecay = it)) },
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(6.dp))
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -790,6 +947,7 @@ fun TextEditorSheet(
 @Composable
 fun PipParamsSheet(
   pip: PipClip,
+  shaderEvents: List<ShaderEventBlock>,
   onUpdate: (PipClip) -> Unit,
   onDismiss: () -> Unit,
 ) {
@@ -816,6 +974,18 @@ fun PipParamsSheet(
         }
       }
       Text("Tip: Drag PIP directly on the video preview to reposition.", style = MaterialTheme.typography.bodyMedium, color = PrismCyan)
+      Spacer(modifier = Modifier.height(10.dp))
+      LayerEffectsSelectorCard(
+        label = "Affected by Events / Effects",
+        subtitle = "Choose which timeline shaders & shake affect this PIP overlay",
+        affectedByEffects = pip.affectedByEffects,
+        allowedEffectIds = pip.allowedEffectIds,
+        shaderEvents = shaderEvents,
+        testTag = "pip_affected_by_effects_switch",
+        onUpdateEffects = { enabled, allowed ->
+          onUpdate(pip.copy(affectedByEffects = enabled, allowedEffectIds = allowed))
+        },
+      )
       Spacer(modifier = Modifier.height(8.dp))
       LabeledSlider("Scale", pip.scale, 0.1f, 1.4f, { "${(it * 100).toInt()}%" }) {
         onUpdate(pip.copy(scale = it))
@@ -843,13 +1013,36 @@ fun PipParamsSheet(
 @Composable
 fun MainClipParamsSheet(
   clip: MediaClip,
+  shaderEvents: List<ShaderEventBlock>,
   onUpdate: (MediaClip) -> Unit,
   onDismiss: () -> Unit,
 ) {
-  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = StudioSurface) {
-    Column(modifier = Modifier.fillMaxWidth().padding(16.dp).padding(bottom = 24.dp)) {
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    containerColor = StudioSurface,
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .padding(16.dp)
+          .padding(bottom = 24.dp),
+    ) {
       Text("Main Clip: ${clip.name}", style = MaterialTheme.typography.titleMedium, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
       Spacer(modifier = Modifier.height(10.dp))
+      LayerEffectsSelectorCard(
+        label = "Affected by Events / Effects",
+        subtitle = "Choose which timeline shaders & shake affect this clip",
+        affectedByEffects = clip.affectedByEffects,
+        allowedEffectIds = clip.allowedEffectIds,
+        shaderEvents = shaderEvents,
+        testTag = "main_clip_affected_by_effects_switch",
+        onUpdateEffects = { enabled, allowed ->
+          onUpdate(clip.copy(affectedByEffects = enabled, allowedEffectIds = allowed))
+        },
+      )
+      Spacer(modifier = Modifier.height(8.dp))
       LabeledSlider("Zoom Scale", clip.scale, 0.4f, 2.5f, { String.format("%.2fx", it) }) {
         onUpdate(clip.copy(scale = it))
       }
@@ -896,16 +1089,28 @@ fun AudioParamsSheet(
 @Composable
 fun CanvasSettingsSheet(
   project: VideoProject,
-  onApply: (AspectRatioPreset, Int, Long, Long) -> Unit,
+  onApply: (AspectRatioPreset, Int, Long, Boolean, Set<String>?, Long) -> Unit,
   onDismiss: () -> Unit,
 ) {
   var aspect by remember { mutableStateOf(project.aspectRatio) }
   var fps by remember { mutableIntStateOf(project.fps) }
   var bg by remember { mutableStateOf(project.backgroundColorArgb) }
+  var bgAffectedByEffects by remember { mutableStateOf(project.bgAffectedByEffects) }
+  var bgAllowedEffectIds by remember { mutableStateOf(project.bgAllowedEffectIds) }
   var minDurSec by remember { mutableStateOf((project.minCanvasDurationMs / 1000f).coerceIn(3f, 180f)) }
 
-  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = StudioSurface) {
-    Column(modifier = Modifier.fillMaxWidth().padding(16.dp).padding(bottom = 28.dp)) {
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    containerColor = StudioSurface,
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .padding(16.dp)
+          .padding(bottom = 28.dp),
+    ) {
       Text("Canvas & Project Settings", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
       Spacer(modifier = Modifier.height(12.dp))
       Text("Aspect Ratio", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
@@ -929,6 +1134,19 @@ fun CanvasSettingsSheet(
       Text("Canvas Background Color", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
       Spacer(modifier = Modifier.height(6.dp))
       ColorSwatchRow(bg) { bg = it }
+      Spacer(modifier = Modifier.height(10.dp))
+      LayerEffectsSelectorCard(
+        label = "BG Affected by Events / Effects",
+        subtitle = "Choose which timeline shaders & shake affect the background",
+        affectedByEffects = bgAffectedByEffects,
+        allowedEffectIds = bgAllowedEffectIds,
+        shaderEvents = project.shaderEvents,
+        testTag = "bg_affected_by_effects_switch",
+        onUpdateEffects = { enabled, allowed ->
+          bgAffectedByEffects = enabled
+          bgAllowedEffectIds = allowed
+        },
+      )
       Spacer(modifier = Modifier.height(8.dp))
       LabeledSlider("Blank Canvas Duration", minDurSec, 3f, 120f, { "${it.toInt()} sec" }) {
         minDurSec = it
@@ -936,10 +1154,17 @@ fun CanvasSettingsSheet(
       Spacer(modifier = Modifier.height(12.dp))
       Button(
         onClick = {
-          onApply(aspect, fps, bg, (minDurSec * 1000L).toLong())
+          onApply(
+            aspect,
+            fps,
+            bg,
+            bgAffectedByEffects,
+            bgAllowedEffectIds,
+            (minDurSec * 1000L).toLong(),
+          )
           onDismiss()
         },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().testTag("apply_canvas_settings_button"),
         colors = ButtonDefaults.buttonColors(containerColor = PrismCyan, contentColor = StudioBg),
       ) {
         Text("Apply Canvas Settings")
@@ -1130,5 +1355,177 @@ private fun LabeledSlider(
         inactiveTrackColor = StudioSurfaceElevated,
       ),
     )
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LayerEffectsSelectorCard(
+  label: String,
+  subtitle: String,
+  affectedByEffects: Boolean,
+  allowedEffectIds: Set<String>?,
+  shaderEvents: List<ShaderEventBlock>,
+  testTag: String,
+  onUpdateEffects: (Boolean, Set<String>?) -> Unit,
+) {
+  val sortedEvents =
+    remember(shaderEvents) {
+      shaderEvents.sortedWith(compareBy({ it.startTimeMs }, { it.trackRow }))
+    }
+
+  Column(
+    modifier =
+      Modifier.fillMaxWidth()
+        .clip(RoundedCornerShape(12.dp))
+        .background(StudioSurfaceElevated)
+        .border(
+          1.dp,
+          if (affectedByEffects) PrismEmerald.copy(alpha = 0.6f) else StudioBorder,
+          RoundedCornerShape(12.dp),
+        )
+        .padding(horizontal = 12.dp, vertical = 10.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = label,
+          style = MaterialTheme.typography.labelMedium,
+          color = if (affectedByEffects) PrismEmerald else TextPrimary,
+        )
+        Text(
+          text = subtitle,
+          style = MaterialTheme.typography.bodySmall,
+          color = TextSecondary,
+        )
+      }
+      Spacer(modifier = Modifier.width(8.dp))
+      Switch(
+        checked = affectedByEffects,
+        onCheckedChange = { onUpdateEffects(it, allowedEffectIds) },
+        colors = SwitchDefaults.colors(checkedThumbColor = StudioBg, checkedTrackColor = PrismEmerald),
+        modifier = Modifier.testTag(testTag),
+      )
+    }
+
+    if (affectedByEffects) {
+      Spacer(modifier = Modifier.height(8.dp))
+      FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        FilterChip(
+          selected = allowedEffectIds == null,
+          onClick = { onUpdateEffects(true, null) },
+          label = { Text("All Effects") },
+          colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = PrismEmerald.copy(alpha = 0.2f),
+            selectedLabelColor = PrismEmerald,
+          ),
+        )
+        FilterChip(
+          selected = allowedEffectIds != null,
+          onClick = {
+            if (allowedEffectIds == null) {
+              onUpdateEffects(true, sortedEvents.map { it.id }.toSet())
+            }
+          },
+          label = { Text("Choose Specific") },
+          colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = PrismCyan.copy(alpha = 0.2f),
+            selectedLabelColor = PrismCyan,
+          ),
+        )
+        if (sortedEvents.isNotEmpty() && allowedEffectIds != null) {
+          FilterChip(
+            selected = false,
+            onClick = { onUpdateEffects(true, emptySet()) },
+            label = { Text("Clear All") },
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(6.dp))
+      if (sortedEvents.isEmpty()) {
+        Text(
+          text = "No effects on timeline yet. Add FX from the dock to pick specific events.",
+          style = MaterialTheme.typography.bodySmall,
+          color = TextMuted,
+        )
+      } else {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          sortedEvents.forEach { ev ->
+            val spec = ShaderLibrary.get(ev.shaderId)
+            val checked = allowedEffectIds == null || ev.id in allowedEffectIds
+            val startSec = ev.startTimeMs / 1000f
+            val endSec = ev.endTimeMs / 1000f
+            Row(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .clip(RoundedCornerShape(10.dp))
+                  .background(if (checked) PrismEmerald.copy(alpha = 0.12f) else StudioSurface)
+                  .border(
+                    1.dp,
+                    if (checked) PrismEmerald.copy(alpha = 0.55f) else StudioBorder,
+                    RoundedCornerShape(10.dp),
+                  )
+                  .clickable {
+                    val nextSet =
+                      if (allowedEffectIds == null) {
+                        sortedEvents.map { it.id }.toSet() - ev.id
+                      } else if (ev.id in allowedEffectIds) {
+                        allowedEffectIds - ev.id
+                      } else {
+                        allowedEffectIds + ev.id
+                      }
+                    onUpdateEffects(true, nextSet)
+                  }
+                  .testTag("${testTag}_event_${ev.id}")
+                  .padding(horizontal = 10.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Box(
+                modifier =
+                  Modifier.size(20.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(if (checked) PrismEmerald else StudioSurfaceElevated)
+                    .border(1.dp, if (checked) PrismEmerald else StudioBorder, RoundedCornerShape(5.dp)),
+                contentAlignment = Alignment.Center,
+              ) {
+                if (checked) {
+                  Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = StudioBg,
+                    modifier = Modifier.size(14.dp),
+                  )
+                }
+              }
+              Spacer(modifier = Modifier.width(10.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = spec.displayName,
+                  style = MaterialTheme.typography.labelMedium,
+                  color = if (checked) TextPrimary else TextSecondary,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                  text = String.format("FX %d • %.1fs – %.1fs", ev.trackRow + 1, startSec, endSec),
+                  style = MaterialTheme.typography.labelSmall,
+                  fontFamily = MonoFontFamily,
+                  color = TextMuted,
+                )
+              }
+            }
+          }
+        }
+      }
+    }
   }
 }

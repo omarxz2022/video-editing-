@@ -318,6 +318,12 @@ fun MultiTrackTimeline(
               project.shaderEvents.filter { it.trackRow == 0 }.forEach { fx ->
                 val isSelected = selection is TimelineSelection.ShaderSelected && selection.id == fx.id
                 val spec = ShaderLibrary.get(fx.shaderId)
+                val fxSub =
+                  if (fx.intervalEnabled) {
+                    "${formatShortNum(fx.intervalStart)}→${formatShortNum(fx.intervalEnd)}"
+                  } else {
+                    "FX"
+                  }
                 DraggableTimelineBlock(
                   startTimeMs = fx.startTimeMs,
                   durationMs = fx.durationMs,
@@ -326,7 +332,7 @@ fun MultiTrackTimeline(
                   blockColor = TrackShaderColor,
                   isSelected = isSelected,
                   label = spec.displayName,
-                  subLabel = "FX",
+                  subLabel = fxSub,
                   fadeInMs = fx.fadeInMs,
                   fadeOutMs = fx.fadeOutMs,
                   onTap = { onSelect(TimelineSelection.ShaderSelected(fx.id), isSelected) },
@@ -344,6 +350,12 @@ fun MultiTrackTimeline(
               project.shaderEvents.filter { it.trackRow >= 1 }.forEach { fx ->
                 val isSelected = selection is TimelineSelection.ShaderSelected && selection.id == fx.id
                 val spec = ShaderLibrary.get(fx.shaderId)
+                val fxSub =
+                  if (fx.intervalEnabled) {
+                    "${formatShortNum(fx.intervalStart)}→${formatShortNum(fx.intervalEnd)}"
+                  } else {
+                    "FX2"
+                  }
                 DraggableTimelineBlock(
                   startTimeMs = fx.startTimeMs,
                   durationMs = fx.durationMs,
@@ -352,7 +364,7 @@ fun MultiTrackTimeline(
                   blockColor = Color(0xFFC53060),
                   isSelected = isSelected,
                   label = spec.displayName,
-                  subLabel = "FX2",
+                  subLabel = fxSub,
                   fadeInMs = fx.fadeInMs,
                   fadeOutMs = fx.fadeOutMs,
                   onTap = { onSelect(TimelineSelection.ShaderSelected(fx.id), isSelected) },
@@ -689,4 +701,9 @@ fun formatTimecode(ms: Long, fps: Int): String {
   val remMs = ms % 1000L
   val frame = ((remMs * fps) / 1000L).coerceIn(0L, (fps - 1).toLong())
   return String.format("%02d:%02d.%02d", mins, secs, frame)
+}
+
+private fun formatShortNum(v: Float): String {
+  val rounded = kotlin.math.round(v * 10f) / 10f
+  return if (rounded % 1f == 0f) rounded.toInt().toString() else String.format("%.1f", rounded)
 }

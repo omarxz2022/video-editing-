@@ -7,6 +7,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
@@ -66,6 +69,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,6 +78,8 @@ import com.example.model.AspectRatioPreset
 import com.example.model.AudioTrackClip
 import com.example.model.ExportResolution
 import com.example.model.FontLanguage
+import com.example.model.IntervalApplyMode
+import com.example.model.IntervalEasing
 import com.example.model.MediaClip
 import com.example.model.PipClip
 import com.example.model.ShaderEventBlock
@@ -222,14 +228,17 @@ fun ShaderPickerSheet(
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ShaderParamsSheet(
   block: ShaderEventBlock,
+  playheadMs: Long,
   onUpdate: (ShaderEventBlock) -> Unit,
   onDismiss: () -> Unit,
 ) {
   val spec = remember(block.shaderId) { ShaderLibrary.get(block.shaderId) }
+  var startText by remember(block.id) { mutableStateOf(formatIntervalInput(block.intervalStart)) }
+  var endText by remember(block.id) { mutableStateOf(formatIntervalInput(block.intervalEnd)) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -248,12 +257,27 @@ fun ShaderParamsSheet(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
           Text(spec.displayName, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
           Text(spec.category.label, style = MaterialTheme.typography.bodyMedium, color = PrismCrimson)
         }
         Row {
-          IconButton(onClick = { onUpdate(block.copy(params = spec.defaultParamMap())) }) {
+          IconButton(
+            onClick = {
+              startText = "0"
+              endText = "10"
+              onUpdate(
+                block.copy(
+                  params = spec.defaultParamMap(),
+                  intervalEnabled = false,
+                  intervalStart = 0f,
+                  intervalEnd = 10f,
+                  intervalEasing = IntervalEasing.LINEAR,
+                  intervalMode = IntervalApplyMode.DIRECT,
+                ),
+              )
+            },
+          ) {
             Icon(Icons.Default.RestartAlt, contentDescription = "Reset defaults", tint = PrismCyan)
           }
           IconButton(onClick = onDismiss) {
@@ -284,7 +308,203 @@ fun ShaderParamsSheet(
 
       Spacer(modifier = Modifier.height(6.dp))
 
+      // Event Duration Slider (makes setting e.g. 5 seconds instant right here)
+      LabeledSlider(
+        label = "Event Duration",
+        value = block.durationMs / 1000f,
+        min = 0.3f,
+        max = 20.0f,
+        formatValue = { String.format("%.1f s", it) },
+        onValueChange = { sec ->
+          onUpdate(block.copy(durationMs = (sec * 1000f).toLong().coerceAtLeast(200L)))
+        },
+      )
+
+      Spacer(modifier = Modifier.height(8.dp))
+
+      // Value Interval Over Time Card (1 interval animating all float parameters in this event)
+      Column(
+        modifier =
+          Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(StudioSurfaceElevated)
+            .border(
+              1.dp,
+              if (block.intervalEnabled) PrismCyan.copy(alpha = 0.65f) else StudioBorder,
+              RoundedCornerShape(14.dp),
+            )
+            .padding(12.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Value Interval Over Time",
+              style = MaterialTheme.typography.titleMedium,
+              color = if (block.intervalEnabled) PrismCyan else TextPrimary,
+            )
+            Text(
+              text = "Change all parameters from Start → End as time passes",
+              style = MaterialTheme.typography.bodyMedium,
+              color = TextSecondary,
+            )
+          }
+          Spacer(modifier = Modifier.width(8.dp))
+          Switch(
+            checked = block.intervalEnabled,
+            onCheckedChange = { enabled -> onUpdate(block.copy(intervalEnabled = enabled)) },
+            colors = SwitchDefaults.colors(checkedThumbColor = StudioBg, checkedTrackColor = PrismCyan),
+            modifier = Modifier.testTag("shader_interval_switch"),
+          )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          OutlinedTextField(
+            value = startText,
+            onValueChange = { raw ->
+              val filtered = filterNumericInput(raw)
+              startText = filtered
+              filtered.toFloatOrNull()?.let { parsed ->
+                onUpdate(block.copy(intervalEnabled = true, intervalStart = parsed))
+              }
+            },
+            label = { Text("From Value") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+            modifier = Modifier.weight(1f).testTag("shader_interval_start_input"),
+          )
+          OutlinedTextField(
+            value = endText,
+            onValueChange = { raw ->
+              val filtered = filterNumericInput(raw)
+              endText = filtered
+              filtered.toFloatOrNull()?.let { parsed ->
+                onUpdate(block.copy(intervalEnabled = true, intervalEnd = parsed))
+              }
+            },
+            label = { Text("To Value") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+            modifier = Modifier.weight(1f).testTag("shader_interval_end_input"),
+          )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Quick Interval Presets
+        FlowRow(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          listOf(0f to 10f, 10f to 0f, 0f to 1f, 1f to 0f, 0f to 20f).forEach { (s, e) ->
+            val selected =
+              block.intervalEnabled && block.intervalStart == s && block.intervalEnd == e
+            Box(
+              modifier =
+                Modifier.clip(RoundedCornerShape(8.dp))
+                  .background(if (selected) PrismCyan.copy(alpha = 0.2f) else StudioSurface)
+                  .border(1.dp, if (selected) PrismCyan else StudioBorder, RoundedCornerShape(8.dp))
+                  .clickable {
+                    startText = formatIntervalInput(s)
+                    endText = formatIntervalInput(e)
+                    onUpdate(block.copy(intervalEnabled = true, intervalStart = s, intervalEnd = e))
+                  }
+                  .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+              Text(
+                text = "${formatIntervalInput(s)} → ${formatIntervalInput(e)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected) PrismCyan else TextSecondary,
+              )
+            }
+          }
+        }
+
+        if (block.intervalEnabled) {
+          Spacer(modifier = Modifier.height(10.dp))
+
+          // Apply Mode (Direct vs Multiply)
+          FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            IntervalApplyMode.entries.forEach { mode ->
+              FilterChip(
+                selected = block.intervalMode == mode,
+                onClick = { onUpdate(block.copy(intervalMode = mode)) },
+                label = { Text(mode.label) },
+              )
+            }
+          }
+
+          Spacer(modifier = Modifier.height(4.dp))
+
+          // Easing Curve Chips
+          FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            IntervalEasing.entries.forEach { easing ->
+              FilterChip(
+                selected = block.intervalEasing == easing,
+                onClick = { onUpdate(block.copy(intervalEasing = easing)) },
+                label = { Text(easing.label) },
+              )
+            }
+          }
+
+          Spacer(modifier = Modifier.height(6.dp))
+          val durSec = block.durationMs / 1000f
+          val liveStatus =
+            if (playheadMs in block.startTimeMs..block.endTimeMs) {
+              val localSec = (playheadMs - block.startTimeMs) / 1000f
+              val liveVal = block.currentIntervalValueAt(playheadMs)
+              String.format(
+                "Live @ %.2fs / %.2fs → Value: %.2f",
+                localSec,
+                durSec,
+                liveVal,
+              )
+            } else {
+              String.format(
+                "Animating %.2f → %.2f over %.2fs",
+                block.intervalStart,
+                block.intervalEnd,
+                durSec,
+              )
+            }
+          Text(
+            text = liveStatus,
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = MonoFontFamily,
+            color = PrismEmerald,
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(12.dp))
+
       // Shader Parameters
+      if (block.intervalEnabled && block.intervalMode == IntervalApplyMode.DIRECT) {
+        Text(
+          text = "All numeric parameters are driven by the Value Interval above (switch to Multiply or disable Interval to tune individually).",
+          style = MaterialTheme.typography.bodyMedium,
+          color = PrismAmber,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+      }
+
       spec.params.forEach { param ->
         val currentVal = block.params[param.key] ?: param.defaultValue
         if (param.type == ParamType.BOOL) {
@@ -303,12 +523,19 @@ fun ShaderParamsSheet(
             )
           }
         } else {
+          val displayedVal =
+            if (block.intervalEnabled) {
+              val activeParams = block.paramsAt(playheadMs.coerceIn(block.startTimeMs, block.endTimeMs))
+              activeParams[param.key] ?: currentVal
+            } else {
+              currentVal
+            }
           LabeledSlider(
             label = param.label,
-            value = currentVal,
+            value = displayedVal.coerceIn(param.min, param.max),
             min = param.min,
             max = param.max,
-            formatValue = { String.format("%.2f", it) },
+            formatValue = { String.format("%.2f", displayedVal) },
             onValueChange = { next ->
               onUpdate(block.copy(params = block.params + (param.key to next)))
             },
@@ -336,6 +563,25 @@ fun ShaderParamsSheet(
       )
     }
   }
+}
+
+private fun formatIntervalInput(value: Float): String =
+  if (value % 1f == 0f) value.toInt().toString() else String.format("%.2f", value)
+
+private fun filterNumericInput(input: String): String {
+  val sb = StringBuilder()
+  var hasDot = false
+  input.forEachIndexed { idx, ch ->
+    when {
+      ch.isDigit() -> sb.append(ch)
+      ch == '-' && idx == 0 && sb.isEmpty() -> sb.append(ch)
+      ch == '.' && !hasDot -> {
+        hasDot = true
+        sb.append(ch)
+      }
+    }
+  }
+  return sb.toString()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

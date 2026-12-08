@@ -511,6 +511,7 @@ fun StudioEditorScreen(
       if (block != null) {
         ShaderParamsSheet(
           block = block,
+          playheadMs = playheadMs,
           onUpdate = { viewModel.updateShaderEvent(it) },
           onDismiss = { viewModel.openSheet(EditorSheet.NONE) },
         )

@@ -2,6 +2,7 @@ package com.example.model
 
 import androidx.annotation.FontRes
 import com.example.R
+import com.example.shader.ParamType
 import com.example.shader.ShaderLibrary
 import java.util.UUID
 
@@ -146,6 +147,30 @@ data class TextElement(
     get() = startTimeMs + durationMs
 }
 
+enum class IntervalEasing(val label: String) {
+  LINEAR("Linear"),
+  EASE_IN("Ease In"),
+  EASE_OUT("Ease Out"),
+  EASE_IN_OUT("Ease In-Out"),
+  PULSE("0→End→0");
+
+  fun transform(t: Float): Float {
+    val x = t.coerceIn(0f, 1f)
+    return when (this) {
+      LINEAR -> x
+      EASE_IN -> x * x
+      EASE_OUT -> 1f - (1f - x) * (1f - x)
+      EASE_IN_OUT -> if (x < 0.5f) 2f * x * x else 1f - (-2f * x + 2f).let { it * it } / 2f
+      PULSE -> kotlin.math.sin(x * Math.PI).toFloat()
+    }
+  }
+}
+
+enum class IntervalApplyMode(val label: String) {
+  DIRECT("Direct (From → To)"),
+  MULTIPLY("Multiply (× Sliders)"),
+}
+
 data class ShaderEventBlock(
   val id: String = UUID.randomUUID().toString(),
   val shaderId: String,
@@ -155,6 +180,11 @@ data class ShaderEventBlock(
   val fadeInMs: Long = 180L,
   val fadeOutMs: Long = 180L,
   val params: Map<String, Float> = ShaderLibrary.get(shaderId).defaultParamMap(),
+  val intervalEnabled: Boolean = false,
+  val intervalStart: Float = 0f,
+  val intervalEnd: Float = 10f,
+  val intervalEasing: IntervalEasing = IntervalEasing.LINEAR,
+  val intervalMode: IntervalApplyMode = IntervalApplyMode.DIRECT,
 ) {
   val endTimeMs: Long
     get() = startTimeMs + durationMs
@@ -166,6 +196,38 @@ data class ShaderEventBlock(
     val remaining = endTimeMs - timeMs
     val outGain = if (fadeOutMs > 0L) (remaining.toFloat() / fadeOutMs).coerceIn(0f, 1f) else 1f
     return minOf(inGain, outGain)
+  }
+
+  fun intervalProgressAt(timeMs: Long): Float {
+    val dur = durationMs.coerceAtLeast(1L).toFloat()
+    val raw = ((timeMs - startTimeMs).toFloat() / dur).coerceIn(0f, 1f)
+    return intervalEasing.transform(raw)
+  }
+
+  fun currentIntervalValueAt(timeMs: Long): Float {
+    val t = intervalProgressAt(timeMs)
+    return intervalStart + (intervalEnd - intervalStart) * t
+  }
+
+  fun paramsAt(timeMs: Long): Map<String, Float> {
+    if (!intervalEnabled) return params
+    val v = currentIntervalValueAt(timeMs)
+    val spec = ShaderLibrary.get(shaderId)
+    return buildMap {
+      for (p in spec.params) {
+        val baseVal = params[p.key] ?: p.defaultValue
+        if (p.type == ParamType.BOOL) {
+          put(p.key, baseVal)
+        } else {
+          val resolved =
+            when (intervalMode) {
+              IntervalApplyMode.DIRECT -> v
+              IntervalApplyMode.MULTIPLY -> baseVal * v
+            }
+          put(p.key, resolved)
+        }
+      }
+    }
   }
 }
 

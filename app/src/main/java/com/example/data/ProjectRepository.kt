@@ -9,6 +9,8 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.example.model.AspectRatioPreset
 import com.example.model.AudioTrackClip
+import com.example.model.IntervalApplyMode
+import com.example.model.IntervalEasing
 import com.example.model.MediaClip
 import com.example.model.PipClip
 import com.example.model.ShaderEventBlock
@@ -322,6 +324,11 @@ class ProjectRepository(private val context: Context) {
                 "params",
                 JSONObject().apply { s.params.forEach { (k, v) -> put(k, v.toDouble()) } },
               )
+              put("intervalEnabled", s.intervalEnabled)
+              put("intervalStart", s.intervalStart.toDouble())
+              put("intervalEnd", s.intervalEnd.toDouble())
+              put("intervalEasing", s.intervalEasing.name)
+              put("intervalMode", s.intervalMode.name)
             },
           )
         }
@@ -439,6 +446,10 @@ class ProjectRepository(private val context: Context) {
         val paramsMap = buildMap {
           paramsObj.keys().forEach { k -> put(k, paramsObj.getDouble(k).toFloat()) }
         }
+        val easingName = o.optString("intervalEasing", IntervalEasing.LINEAR.name)
+        val easing = runCatching { IntervalEasing.valueOf(easingName) }.getOrDefault(IntervalEasing.LINEAR)
+        val modeName = o.optString("intervalMode", IntervalApplyMode.DIRECT.name)
+        val mode = runCatching { IntervalApplyMode.valueOf(modeName) }.getOrDefault(IntervalApplyMode.DIRECT)
         ShaderEventBlock(
           id = o.getString("id"),
           shaderId = o.getString("shaderId"),
@@ -448,6 +459,11 @@ class ProjectRepository(private val context: Context) {
           fadeInMs = o.optLong("fadeInMs", 180L),
           fadeOutMs = o.optLong("fadeOutMs", 180L),
           params = paramsMap,
+          intervalEnabled = o.optBoolean("intervalEnabled", false),
+          intervalStart = o.optDouble("intervalStart", 0.0).toFloat(),
+          intervalEnd = o.optDouble("intervalEnd", 10.0).toFloat(),
+          intervalEasing = easing,
+          intervalMode = mode,
         )
       }
 

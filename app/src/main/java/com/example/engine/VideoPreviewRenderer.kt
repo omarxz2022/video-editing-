@@ -134,7 +134,7 @@ class VideoPreviewRenderer(
           height = renderH,
           iTimeSec = timeMs / 1000f,
           effectMix = mix,
-          params = fx.params,
+          params = fx.paramsAt(timeMs),
         )
         currentFboIndex = nextFboIndex
       }

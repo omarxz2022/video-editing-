@@ -187,7 +187,7 @@ class VideoExporter(private val context: Context) {
                 height = height,
                 iTimeSec = timeMs / 1000f,
                 effectMix = mix,
-                params = fx.params,
+                params = fx.paramsAt(timeMs),
               )
               currentFbo = nextFbo
             }

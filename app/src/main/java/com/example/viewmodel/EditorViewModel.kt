@@ -458,8 +458,25 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         if (t <= c.startTimeMs + 150 || t >= c.endTimeMs - 150) return
         val firstDur = t - c.startTimeMs
         val secondDur = c.durationMs - firstDur
-        val first = c.copy(durationMs = firstDur)
-        val second = c.copy(id = java.util.UUID.randomUUID().toString(), startTimeMs = t, durationMs = secondDur)
+        val midVal = c.currentIntervalValueAt(t)
+        val first =
+          if (c.intervalEnabled) c.copy(durationMs = firstDur, intervalEnd = midVal)
+          else c.copy(durationMs = firstDur)
+        val second =
+          if (c.intervalEnabled) {
+            c.copy(
+              id = java.util.UUID.randomUUID().toString(),
+              startTimeMs = t,
+              durationMs = secondDur,
+              intervalStart = midVal,
+            )
+          } else {
+            c.copy(
+              id = java.util.UUID.randomUUID().toString(),
+              startTimeMs = t,
+              durationMs = secondDur,
+            )
+          }
         mutateProject(recordUndo = true) { p ->
           p.copy(shaderEvents = p.shaderEvents.flatMap { if (it.id == c.id) listOf(first, second) else listOf(it) })
         }

@@ -1,0 +1,6 @@
+{
+  "name": "PrismCut",
+  "description": "Offline multi-track mobile video editor with 29 GLSL shaders, Shake FX, PIP, Arabic & English glowing typography, real-time 60 FPS preview, and HD/FHD Gallery export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

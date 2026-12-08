@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">PrismCut</string>
+    <string name="studio_tagline">Offline Shader &amp; Calligraphy Studio</string>
+    <string name="new_project">New Project</string>
+    <string name="create_blank_canvas">New Canvas Project</string>
+    <string name="import_video_project">Start from Video / Photo</string>
+    <string name="recent_projects">Saved Projects</string>
+    <string name="no_projects_yet">No projects yet. Start with a blank canvas for Arabic/English lyric edits or import a video clip.</string>
+    <string name="export_video">Export</string>
+    <string name="cd_play_pause">Play or pause preview</string>
+    <string name="cd_prev_frame">Step backward one frame</string>
+    <string name="cd_next_frame">Step forward one frame</string>
+    <string name="cd_back">Back to projects</string>
+    <string name="cd_undo">Undo</string>
+    <string name="cd_delete">Delete selected block</string>
+    <string name="cd_split">Split at playhead</string>
+    <string name="cd_duplicate">Duplicate block</string>
+    <string name="cd_add_media">Add video or photo</string>
+    <string name="cd_add_pip">Add Picture-in-Picture</string>
+    <string name="cd_add_text">Add text with glow</string>
+    <string name="cd_add_fx">Add shader effect</string>
+    <string name="cd_add_audio">Add audio track</string>
+</resources>

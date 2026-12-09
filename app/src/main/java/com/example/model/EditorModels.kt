@@ -243,6 +243,12 @@ enum class IntervalApplyMode(val label: String) {
   MULTIPLY("Multiply (× Sliders)"),
 }
 
+data class ParamInterval(
+  val enabled: Boolean = false,
+  val start: Float = 0f,
+  val end: Float = 10f,
+)
+
 data class ShaderEventBlock(
   val id: String = UUID.randomUUID().toString(),
   val shaderId: String,
@@ -257,9 +263,13 @@ data class ShaderEventBlock(
   val intervalEnd: Float = 10f,
   val intervalEasing: IntervalEasing = IntervalEasing.LINEAR,
   val intervalMode: IntervalApplyMode = IntervalApplyMode.DIRECT,
+  val paramIntervals: Map<String, ParamInterval> = emptyMap(),
 ) {
   val endTimeMs: Long
     get() = startTimeMs + durationMs
+
+  fun hasAnyIntervalEnabled(): Boolean =
+    intervalEnabled || paramIntervals.values.any { it.enabled }
 
   fun envelopeAt(timeMs: Long): Float {
     if (timeMs < startTimeMs || timeMs > endTimeMs) return 0f
@@ -281,9 +291,19 @@ data class ShaderEventBlock(
     return intervalStart + (intervalEnd - intervalStart) * t
   }
 
+  fun currentParamIntervalValueAt(paramKey: String, timeMs: Long): Float? {
+    val pi = paramIntervals[paramKey]
+    if (pi != null && pi.enabled) {
+      val t = intervalProgressAt(timeMs)
+      return pi.start + (pi.end - pi.start) * t
+    }
+    return null
+  }
+
   fun paramsAt(timeMs: Long): Map<String, Float> {
-    if (!intervalEnabled) return params
-    val v = currentIntervalValueAt(timeMs)
+    if (!hasAnyIntervalEnabled()) return params
+    val t = intervalProgressAt(timeMs)
+    val globalVal = intervalStart + (intervalEnd - intervalStart) * t
     val spec = ShaderLibrary.get(shaderId)
     return buildMap {
       for (p in spec.params) {
@@ -291,10 +311,16 @@ data class ShaderEventBlock(
         if (p.type == ParamType.BOOL) {
           put(p.key, baseVal)
         } else {
+          val pi = paramIntervals[p.key]
           val resolved =
-            when (intervalMode) {
-              IntervalApplyMode.DIRECT -> v
-              IntervalApplyMode.MULTIPLY -> baseVal * v
+            when {
+              pi != null && pi.enabled -> pi.start + (pi.end - pi.start) * t
+              intervalEnabled ->
+                when (intervalMode) {
+                  IntervalApplyMode.DIRECT -> globalVal
+                  IntervalApplyMode.MULTIPLY -> baseVal * globalVal
+                }
+              else -> baseVal
             }
           put(p.key, resolved)
         }

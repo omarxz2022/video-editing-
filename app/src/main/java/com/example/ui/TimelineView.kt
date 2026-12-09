@@ -318,12 +318,7 @@ fun MultiTrackTimeline(
               project.shaderEvents.filter { it.trackRow == 0 }.forEach { fx ->
                 val isSelected = selection is TimelineSelection.ShaderSelected && selection.id == fx.id
                 val spec = ShaderLibrary.get(fx.shaderId)
-                val fxSub =
-                  if (fx.intervalEnabled) {
-                    "${formatShortNum(fx.intervalStart)}→${formatShortNum(fx.intervalEnd)}"
-                  } else {
-                    "FX"
-                  }
+                val fxSub = formatFxSubLabel(fx, defaultLabel = "FX")
                 DraggableTimelineBlock(
                   startTimeMs = fx.startTimeMs,
                   durationMs = fx.durationMs,
@@ -350,12 +345,7 @@ fun MultiTrackTimeline(
               project.shaderEvents.filter { it.trackRow >= 1 }.forEach { fx ->
                 val isSelected = selection is TimelineSelection.ShaderSelected && selection.id == fx.id
                 val spec = ShaderLibrary.get(fx.shaderId)
-                val fxSub =
-                  if (fx.intervalEnabled) {
-                    "${formatShortNum(fx.intervalStart)}→${formatShortNum(fx.intervalEnd)}"
-                  } else {
-                    "FX2"
-                  }
+                val fxSub = formatFxSubLabel(fx, defaultLabel = "FX2")
                 DraggableTimelineBlock(
                   startTimeMs = fx.startTimeMs,
                   durationMs = fx.durationMs,
@@ -706,4 +696,17 @@ fun formatTimecode(ms: Long, fps: Int): String {
 private fun formatShortNum(v: Float): String {
   val rounded = kotlin.math.round(v * 10f) / 10f
   return if (rounded % 1f == 0f) rounded.toInt().toString() else String.format("%.1f", rounded)
+}
+
+private fun formatFxSubLabel(fx: com.example.model.ShaderEventBlock, defaultLabel: String): String {
+  val enabledParams = fx.paramIntervals.values.filter { it.enabled }
+  return when {
+    enabledParams.size == 1 -> {
+      val single = enabledParams.first()
+      "${formatShortNum(single.start)}→${formatShortNum(single.end)}"
+    }
+    enabledParams.size > 1 -> "${enabledParams.size}×Interval"
+    fx.intervalEnabled -> "${formatShortNum(fx.intervalStart)}→${formatShortNum(fx.intervalEnd)}"
+    else -> defaultLabel
+  }
 }

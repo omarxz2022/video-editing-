@@ -12,6 +12,7 @@ import com.example.model.AudioTrackClip
 import com.example.model.IntervalApplyMode
 import com.example.model.IntervalEasing
 import com.example.model.MediaClip
+import com.example.model.ParamInterval
 import com.example.model.PipBgRemoveMode
 import com.example.model.PipClip
 import com.example.model.ShaderEventBlock
@@ -350,6 +351,23 @@ class ProjectRepository(private val context: Context) {
               put("intervalEnd", s.intervalEnd.toDouble())
               put("intervalEasing", s.intervalEasing.name)
               put("intervalMode", s.intervalMode.name)
+              if (s.paramIntervals.isNotEmpty()) {
+                put(
+                  "paramIntervals",
+                  JSONObject().apply {
+                    s.paramIntervals.forEach { (key, pi) ->
+                      put(
+                        key,
+                        JSONObject().apply {
+                          put("enabled", pi.enabled)
+                          put("start", pi.start.toDouble())
+                          put("end", pi.end.toDouble())
+                        },
+                      )
+                    }
+                  },
+                )
+              }
             },
           )
         }
@@ -491,6 +509,27 @@ class ProjectRepository(private val context: Context) {
         val easing = runCatching { IntervalEasing.valueOf(easingName) }.getOrDefault(IntervalEasing.LINEAR)
         val modeName = o.optString("intervalMode", IntervalApplyMode.DIRECT.name)
         val mode = runCatching { IntervalApplyMode.valueOf(modeName) }.getOrDefault(IntervalApplyMode.DIRECT)
+        val paramIntervalsObj = o.optJSONObject("paramIntervals")
+        val paramIntervalsMap =
+          if (paramIntervalsObj == null) {
+            emptyMap()
+          } else {
+            buildMap {
+              paramIntervalsObj.keys().forEach { key ->
+                val piObj = paramIntervalsObj.optJSONObject(key)
+                if (piObj != null) {
+                  put(
+                    key,
+                    ParamInterval(
+                      enabled = piObj.optBoolean("enabled", false),
+                      start = piObj.optDouble("start", 0.0).toFloat(),
+                      end = piObj.optDouble("end", 10.0).toFloat(),
+                    ),
+                  )
+                }
+              }
+            }
+          }
         ShaderEventBlock(
           id = o.getString("id"),
           shaderId = o.getString("shaderId"),
@@ -505,6 +544,7 @@ class ProjectRepository(private val context: Context) {
           intervalEnd = o.optDouble("intervalEnd", 10.0).toFloat(),
           intervalEasing = easing,
           intervalMode = mode,
+          paramIntervals = paramIntervalsMap,
         )
       }
 

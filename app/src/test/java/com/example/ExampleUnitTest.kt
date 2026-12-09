@@ -4,6 +4,7 @@ import com.example.model.CompositionLayer
 import com.example.model.IntervalApplyMode
 import com.example.model.IntervalEasing
 import com.example.model.MediaClip
+import com.example.model.ParamInterval
 import com.example.model.PipBgRemoveMode
 import com.example.model.PipClip
 import com.example.model.ShaderEventBlock
@@ -154,5 +155,40 @@ class ExampleUnitTest {
     assertEquals(1f, PipBgRemoveMode.DARK.shaderModeIndex, 0.0001f)
     assertEquals(2f, PipBgRemoveMode.LIGHT.shaderModeIndex, 0.0001f)
     assertEquals(3f, PipBgRemoveMode.CHROMA_GREEN.shaderModeIndex, 0.0001f)
+  }
+
+  @Test
+  fun `per-parameter intervals animate independently while connected to event time`() {
+    val block =
+      ShaderEventBlock(
+        shaderId = "gaussian_blur",
+        startTimeMs = 1000L,
+        durationMs = 4000L,
+        params = mapOf("Size" to 4f, "Directions" to 8f, "Quality" to 5f),
+        intervalEnabled = false,
+        intervalEasing = IntervalEasing.LINEAR,
+        paramIntervals =
+          mapOf(
+            "Size" to ParamInterval(enabled = true, start = 0f, end = 20f),
+            "Directions" to ParamInterval(enabled = true, start = 16f, end = 4f),
+          ),
+      )
+
+    assertTrue(block.hasAnyIntervalEnabled())
+
+    val atStart = block.paramsAt(1000L)
+    assertEquals(0f, atStart["Size"] ?: -1f, 0.001f)
+    assertEquals(16f, atStart["Directions"] ?: -1f, 0.001f)
+    assertEquals(5f, atStart["Quality"] ?: -1f, 0.001f)
+
+    val atMid = block.paramsAt(3000L)
+    assertEquals(10f, atMid["Size"] ?: -1f, 0.001f)
+    assertEquals(10f, atMid["Directions"] ?: -1f, 0.001f)
+    assertEquals(5f, atMid["Quality"] ?: -1f, 0.001f)
+
+    val atEnd = block.paramsAt(5000L)
+    assertEquals(20f, atEnd["Size"] ?: -1f, 0.001f)
+    assertEquals(4f, atEnd["Directions"] ?: -1f, 0.001f)
+    assertEquals(5f, atEnd["Quality"] ?: -1f, 0.001f)
   }
 }

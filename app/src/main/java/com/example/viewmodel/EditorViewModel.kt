@@ -471,10 +471,24 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         if (t <= c.startTimeMs + 150 || t >= c.endTimeMs - 150) return
         val firstDur = t - c.startTimeMs
         val secondDur = c.durationMs - firstDur
+        val progressAtSplit = c.intervalProgressAt(t)
         val midVal = c.currentIntervalValueAt(t)
+        val firstParamIntervals =
+          c.paramIntervals.mapValues { (_, pi) ->
+            if (!pi.enabled) pi
+            else pi.copy(end = pi.start + (pi.end - pi.start) * progressAtSplit)
+          }
+        val secondParamIntervals =
+          c.paramIntervals.mapValues { (_, pi) ->
+            if (!pi.enabled) pi
+            else pi.copy(start = pi.start + (pi.end - pi.start) * progressAtSplit)
+          }
         val first =
-          if (c.intervalEnabled) c.copy(durationMs = firstDur, intervalEnd = midVal)
-          else c.copy(durationMs = firstDur)
+          if (c.intervalEnabled) {
+            c.copy(durationMs = firstDur, intervalEnd = midVal, paramIntervals = firstParamIntervals)
+          } else {
+            c.copy(durationMs = firstDur, paramIntervals = firstParamIntervals)
+          }
         val second =
           if (c.intervalEnabled) {
             c.copy(
@@ -482,12 +496,14 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
               startTimeMs = t,
               durationMs = secondDur,
               intervalStart = midVal,
+              paramIntervals = secondParamIntervals,
             )
           } else {
             c.copy(
               id = java.util.UUID.randomUUID().toString(),
               startTimeMs = t,
               durationMs = secondDur,
+              paramIntervals = secondParamIntervals,
             )
           }
         mutateProject(recordUndo = true) { p ->

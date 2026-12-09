@@ -81,6 +81,7 @@ import com.example.model.FontLanguage
 import com.example.model.IntervalApplyMode
 import com.example.model.IntervalEasing
 import com.example.model.MediaClip
+import com.example.model.ParamInterval
 import com.example.model.PipBgRemoveMode
 import com.example.model.PipClip
 import com.example.model.ShaderEventBlock
@@ -89,6 +90,7 @@ import com.example.model.VideoProject
 import com.example.shader.ParamType
 import com.example.shader.ShaderCategory
 import com.example.shader.ShaderLibrary
+import com.example.shader.ShaderParamSpec
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.PrismAmber
 import com.example.ui.theme.PrismCrimson
@@ -240,8 +242,12 @@ fun ShaderParamsSheet(
   onDismiss: () -> Unit,
 ) {
   val spec = remember(block.shaderId) { ShaderLibrary.get(block.shaderId) }
-  var startText by remember(block.id) { mutableStateOf(formatIntervalInput(block.intervalStart)) }
-  var endText by remember(block.id) { mutableStateOf(formatIntervalInput(block.intervalEnd)) }
+  var resetNonce by remember(block.id) { mutableIntStateOf(0) }
+  var startText by remember(block.id, resetNonce) { mutableStateOf(formatIntervalInput(block.intervalStart)) }
+  var endText by remember(block.id, resetNonce) { mutableStateOf(formatIntervalInput(block.intervalEnd)) }
+  val hasAnyInterval = block.hasAnyIntervalEnabled()
+  val clampedPlayhead = playheadMs.coerceIn(block.startTimeMs, block.endTimeMs)
+  val resolvedParams = remember(block, clampedPlayhead) { block.paramsAt(clampedPlayhead) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -267,6 +273,7 @@ fun ShaderParamsSheet(
         Row {
           IconButton(
             onClick = {
+              resetNonce++
               startText = "0"
               endText = "10"
               onUpdate(
@@ -277,6 +284,7 @@ fun ShaderParamsSheet(
                   intervalEnd = 10f,
                   intervalEasing = IntervalEasing.LINEAR,
                   intervalMode = IntervalApplyMode.DIRECT,
+                  paramIntervals = emptyMap(),
                 ),
               )
             },
@@ -311,7 +319,7 @@ fun ShaderParamsSheet(
 
       Spacer(modifier = Modifier.height(6.dp))
 
-      // Event Duration Slider (makes setting e.g. 5 seconds instant right here)
+      // Event Duration Slider (shared time base for all parameter intervals)
       LabeledSlider(
         label = "Event Duration",
         value = block.durationMs / 1000f,
@@ -325,7 +333,7 @@ fun ShaderParamsSheet(
 
       Spacer(modifier = Modifier.height(8.dp))
 
-      // Value Interval Over Time Card (1 interval animating all float parameters in this event)
+      // Shared Time Curve + Optional Master Interval for All Params Together
       Column(
         modifier =
           Modifier.fillMaxWidth()
@@ -333,7 +341,7 @@ fun ShaderParamsSheet(
             .background(StudioSurfaceElevated)
             .border(
               1.dp,
-              if (block.intervalEnabled) PrismCyan.copy(alpha = 0.65f) else StudioBorder,
+              if (hasAnyInterval) PrismCyan.copy(alpha = 0.65f) else StudioBorder,
               RoundedCornerShape(14.dp),
             )
             .padding(12.dp),
@@ -345,13 +353,13 @@ fun ShaderParamsSheet(
         ) {
           Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = "Value Interval Over Time",
+              text = "All-Params Value Interval",
               style = MaterialTheme.typography.titleMedium,
               color = if (block.intervalEnabled) PrismCyan else TextPrimary,
             )
             Text(
-              text = "Change all parameters from Start → End as time passes",
-              style = MaterialTheme.typography.bodyMedium,
+              text = "Apply 1 interval to every parameter, or set individual intervals below",
+              style = MaterialTheme.typography.bodySmall,
               color = TextSecondary,
             )
           }
@@ -364,78 +372,75 @@ fun ShaderParamsSheet(
           )
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          OutlinedTextField(
-            value = startText,
-            onValueChange = { raw ->
-              val filtered = filterNumericInput(raw)
-              startText = filtered
-              filtered.toFloatOrNull()?.let { parsed ->
-                onUpdate(block.copy(intervalEnabled = true, intervalStart = parsed))
-              }
-            },
-            label = { Text("From Value") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-            modifier = Modifier.weight(1f).testTag("shader_interval_start_input"),
-          )
-          OutlinedTextField(
-            value = endText,
-            onValueChange = { raw ->
-              val filtered = filterNumericInput(raw)
-              endText = filtered
-              filtered.toFloatOrNull()?.let { parsed ->
-                onUpdate(block.copy(intervalEnabled = true, intervalEnd = parsed))
-              }
-            },
-            label = { Text("To Value") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-            modifier = Modifier.weight(1f).testTag("shader_interval_end_input"),
-          )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Quick Interval Presets
-        FlowRow(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-          verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          listOf(0f to 10f, 10f to 0f, 0f to 1f, 1f to 0f, 0f to 20f).forEach { (s, e) ->
-            val selected =
-              block.intervalEnabled && block.intervalStart == s && block.intervalEnd == e
-            Box(
-              modifier =
-                Modifier.clip(RoundedCornerShape(8.dp))
-                  .background(if (selected) PrismCyan.copy(alpha = 0.2f) else StudioSurface)
-                  .border(1.dp, if (selected) PrismCyan else StudioBorder, RoundedCornerShape(8.dp))
-                  .clickable {
-                    startText = formatIntervalInput(s)
-                    endText = formatIntervalInput(e)
-                    onUpdate(block.copy(intervalEnabled = true, intervalStart = s, intervalEnd = e))
-                  }
-                  .padding(horizontal = 10.dp, vertical = 6.dp),
-            ) {
-              Text(
-                text = "${formatIntervalInput(s)} → ${formatIntervalInput(e)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (selected) PrismCyan else TextSecondary,
-              )
-            }
-          }
-        }
-
         if (block.intervalEnabled) {
           Spacer(modifier = Modifier.height(10.dp))
 
-          // Apply Mode (Direct vs Multiply)
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            OutlinedTextField(
+              value = startText,
+              onValueChange = { raw ->
+                val filtered = filterNumericInput(raw)
+                startText = filtered
+                filtered.toFloatOrNull()?.let { parsed ->
+                  onUpdate(block.copy(intervalEnabled = true, intervalStart = parsed))
+                }
+              },
+              label = { Text("From Value") },
+              singleLine = true,
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+              modifier = Modifier.weight(1f).testTag("shader_interval_start_input"),
+            )
+            OutlinedTextField(
+              value = endText,
+              onValueChange = { raw ->
+                val filtered = filterNumericInput(raw)
+                endText = filtered
+                filtered.toFloatOrNull()?.let { parsed ->
+                  onUpdate(block.copy(intervalEnabled = true, intervalEnd = parsed))
+                }
+              },
+              label = { Text("To Value") },
+              singleLine = true,
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+              modifier = Modifier.weight(1f).testTag("shader_interval_end_input"),
+            )
+          }
+
+          Spacer(modifier = Modifier.height(8.dp))
+
+          FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            listOf(0f to 10f, 10f to 0f, 0f to 1f, 1f to 0f, 0f to 20f).forEach { (s, e) ->
+              val selected = block.intervalStart == s && block.intervalEnd == e
+              Box(
+                modifier =
+                  Modifier.clip(RoundedCornerShape(8.dp))
+                    .background(if (selected) PrismCyan.copy(alpha = 0.2f) else StudioSurface)
+                    .border(1.dp, if (selected) PrismCyan else StudioBorder, RoundedCornerShape(8.dp))
+                    .clickable {
+                      startText = formatIntervalInput(s)
+                      endText = formatIntervalInput(e)
+                      onUpdate(block.copy(intervalEnabled = true, intervalStart = s, intervalEnd = e))
+                    }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+              ) {
+                Text(
+                  text = "${formatIntervalInput(s)} → ${formatIntervalInput(e)}",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = if (selected) PrismCyan else TextSecondary,
+                )
+              }
+            }
+          }
+
+          Spacer(modifier = Modifier.height(10.dp))
+
           FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -449,10 +454,12 @@ fun ShaderParamsSheet(
               )
             }
           }
+        }
 
+        if (hasAnyInterval) {
+          Spacer(modifier = Modifier.height(8.dp))
+          Text("Shared Time Curve (All Intervals)", style = MaterialTheme.typography.labelMedium, color = PrismCyan)
           Spacer(modifier = Modifier.height(4.dp))
-
-          // Easing Curve Chips
           FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -467,25 +474,15 @@ fun ShaderParamsSheet(
             }
           }
 
-          Spacer(modifier = Modifier.height(6.dp))
+          Spacer(modifier = Modifier.height(4.dp))
           val durSec = block.durationMs / 1000f
+          val pct = (block.intervalProgressAt(clampedPlayhead) * 100f).toInt()
           val liveStatus =
             if (playheadMs in block.startTimeMs..block.endTimeMs) {
               val localSec = (playheadMs - block.startTimeMs) / 1000f
-              val liveVal = block.currentIntervalValueAt(playheadMs)
-              String.format(
-                "Live @ %.2fs / %.2fs → Value: %.2f",
-                localSec,
-                durSec,
-                liveVal,
-              )
+              String.format("Time @ %.2fs / %.2fs (%d%%)", localSec, durSec, pct)
             } else {
-              String.format(
-                "Animating %.2f → %.2f over %.2fs",
-                block.intervalStart,
-                block.intervalEnd,
-                durSec,
-              )
+              String.format("Synced to %.2fs event duration", durSec)
             }
           Text(
             text = liveStatus,
@@ -497,16 +494,8 @@ fun ShaderParamsSheet(
       }
 
       Spacer(modifier = Modifier.height(12.dp))
-
-      // Shader Parameters
-      if (block.intervalEnabled && block.intervalMode == IntervalApplyMode.DIRECT) {
-        Text(
-          text = "All numeric parameters are driven by the Value Interval above (switch to Multiply or disable Interval to tune individually).",
-          style = MaterialTheme.typography.bodyMedium,
-          color = PrismAmber,
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-      }
+      Text("Parameters (Individual Time Intervals)", style = MaterialTheme.typography.labelMedium, color = PrismCyan)
+      Spacer(modifier = Modifier.height(6.dp))
 
       spec.params.forEach { param ->
         val currentVal = block.params[param.key] ?: param.defaultValue
@@ -526,23 +515,24 @@ fun ShaderParamsSheet(
             )
           }
         } else {
-          val displayedVal =
-            if (block.intervalEnabled) {
-              val activeParams = block.paramsAt(playheadMs.coerceIn(block.startTimeMs, block.endTimeMs))
-              activeParams[param.key] ?: currentVal
-            } else {
-              currentVal
-            }
-          LabeledSlider(
-            label = param.label,
-            value = displayedVal.coerceIn(param.min, param.max),
-            min = param.min,
-            max = param.max,
-            formatValue = { String.format("%.2f", displayedVal) },
-            onValueChange = { next ->
+          val liveVal = resolvedParams[param.key] ?: currentVal
+          val existingPi = block.paramIntervals[param.key]
+          ShaderParamIntervalRow(
+            blockId = block.id,
+            resetNonce = resetNonce,
+            param = param,
+            staticValue = currentVal,
+            liveValue = liveVal,
+            paramInterval = existingPi,
+            globalIntervalActive = block.intervalEnabled,
+            onStaticValueChange = { next ->
               onUpdate(block.copy(params = block.params + (param.key to next)))
             },
+            onParamIntervalChange = { updatedPi ->
+              onUpdate(block.copy(paramIntervals = block.paramIntervals + (param.key to updatedPi)))
+            },
           )
+          Spacer(modifier = Modifier.height(8.dp))
         }
       }
 
@@ -563,6 +553,174 @@ fun ShaderParamsSheet(
         max = 2000f,
         formatValue = { "${it.toInt()} ms" },
         onValueChange = { onUpdate(block.copy(fadeOutMs = it.toLong())) },
+      )
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ShaderParamIntervalRow(
+  blockId: String,
+  resetNonce: Int,
+  param: ShaderParamSpec,
+  staticValue: Float,
+  liveValue: Float,
+  paramInterval: ParamInterval?,
+  globalIntervalActive: Boolean,
+  onStaticValueChange: (Float) -> Unit,
+  onParamIntervalChange: (ParamInterval) -> Unit,
+) {
+  val defaultEnd =
+    if (kotlin.math.abs(param.max - staticValue) > 0.01f) param.max else param.min
+  val effectivePi = paramInterval ?: ParamInterval(enabled = false, start = staticValue, end = defaultEnd)
+  var startText by remember(blockId, resetNonce, param.key) {
+    mutableStateOf(formatIntervalInput(effectivePi.start))
+  }
+  var endText by remember(blockId, resetNonce, param.key) {
+    mutableStateOf(formatIntervalInput(effectivePi.end))
+  }
+
+  Column(
+    modifier =
+      Modifier.fillMaxWidth()
+        .clip(RoundedCornerShape(12.dp))
+        .background(StudioSurfaceElevated)
+        .border(
+          1.dp,
+          if (effectivePi.enabled) PrismCyan.copy(alpha = 0.65f) else StudioBorder,
+          RoundedCornerShape(12.dp),
+        )
+        .padding(horizontal = 12.dp, vertical = 8.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = param.label,
+          style = MaterialTheme.typography.bodyMedium,
+          color = if (effectivePi.enabled) PrismCyan else TextPrimary,
+        )
+        Text(
+          text =
+            if (effectivePi.enabled) {
+              String.format("Live: %.2f (%s → %s)", liveValue, startText.ifBlank { "0" }, endText.ifBlank { "0" })
+            } else if (globalIntervalActive) {
+              String.format("Master Interval: %.2f", liveValue)
+            } else {
+              String.format("%.2f", staticValue)
+            },
+          style = MaterialTheme.typography.labelSmall,
+          fontFamily = MonoFontFamily,
+          color = if (effectivePi.enabled) PrismEmerald else PrismCyan,
+        )
+      }
+
+      Box(
+        modifier =
+          Modifier.clip(RoundedCornerShape(8.dp))
+            .background(if (effectivePi.enabled) PrismCyan.copy(alpha = 0.2f) else StudioSurface)
+            .border(1.dp, if (effectivePi.enabled) PrismCyan else StudioBorder, RoundedCornerShape(8.dp))
+            .clickable {
+              val nextEnabled = !effectivePi.enabled
+              val nextStart = if (paramInterval == null) staticValue else effectivePi.start
+              val nextEnd = if (paramInterval == null) defaultEnd else effectivePi.end
+              startText = formatIntervalInput(nextStart)
+              endText = formatIntervalInput(nextEnd)
+              onParamIntervalChange(ParamInterval(enabled = nextEnabled, start = nextStart, end = nextEnd))
+            }
+            .testTag("param_interval_toggle_${param.key}")
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+      ) {
+        Text(
+          text = if (effectivePi.enabled) "Interval ON" else "Interval",
+          style = MaterialTheme.typography.labelSmall,
+          color = if (effectivePi.enabled) PrismCyan else TextSecondary,
+        )
+      }
+    }
+
+    if (effectivePi.enabled) {
+      Spacer(modifier = Modifier.height(8.dp))
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        OutlinedTextField(
+          value = startText,
+          onValueChange = { raw ->
+            val filtered = filterNumericInput(raw)
+            startText = filtered
+            filtered.toFloatOrNull()?.let { parsed ->
+              onParamIntervalChange(effectivePi.copy(enabled = true, start = parsed))
+            }
+          },
+          label = { Text("From") },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+          modifier = Modifier.weight(1f).testTag("param_interval_start_${param.key}"),
+        )
+        OutlinedTextField(
+          value = endText,
+          onValueChange = { raw ->
+            val filtered = filterNumericInput(raw)
+            endText = filtered
+            filtered.toFloatOrNull()?.let { parsed ->
+              onParamIntervalChange(effectivePi.copy(enabled = true, end = parsed))
+            }
+          },
+          label = { Text("To") },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+          modifier = Modifier.weight(1f).testTag("param_interval_end_${param.key}"),
+        )
+      }
+
+      Spacer(modifier = Modifier.height(6.dp))
+      FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        listOf(
+          param.min to param.max,
+          param.max to param.min,
+          0f to 10f,
+        ).distinct().forEach { (s, e) ->
+          val selected = effectivePi.start == s && effectivePi.end == e
+          Box(
+            modifier =
+              Modifier.clip(RoundedCornerShape(8.dp))
+                .background(if (selected) PrismCyan.copy(alpha = 0.2f) else StudioSurface)
+                .border(1.dp, if (selected) PrismCyan else StudioBorder, RoundedCornerShape(8.dp))
+                .clickable {
+                  startText = formatIntervalInput(s)
+                  endText = formatIntervalInput(e)
+                  onParamIntervalChange(ParamInterval(enabled = true, start = s, end = e))
+                }
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+          ) {
+            Text(
+              text = "${formatIntervalInput(s)} → ${formatIntervalInput(e)}",
+              style = MaterialTheme.typography.labelSmall,
+              color = if (selected) PrismCyan else TextSecondary,
+            )
+          }
+        }
+      }
+    } else {
+      Slider(
+        value = liveValue.coerceIn(param.min, param.max),
+        onValueChange = onStaticValueChange,
+        valueRange = param.min..param.max,
+        colors = SliderDefaults.colors(
+          thumbColor = PrismCyan,
+          activeTrackColor = PrismCyan,
+          inactiveTrackColor = StudioSurface,
+        ),
       )
     }
   }

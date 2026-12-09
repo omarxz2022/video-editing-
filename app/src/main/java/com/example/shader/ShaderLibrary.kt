@@ -381,6 +381,19 @@ object ShaderLibrary {
             ShaderParamSpec("zoomScale", "Edge Zoom", 1.0f, 1.35f, 1.06f),
           ),
       ),
+      // +2 Built-in Blood Dripping Effect (Red Rain variant)
+      ShaderSpec(
+        id = "blood_drip",
+        displayName = "Blood Drip",
+        category = ShaderCategory.ATMOSPHERE,
+        assetFile = "shaders/blood_drip.frag",
+        params =
+          listOf(
+            ShaderParamSpec("intensity", "Drop Density", 0.0f, 2.0f, 1.15f),
+            ShaderParamSpec("refraction", "Refraction", 0.05f, 0.6f, 0.3f),
+            ShaderParamSpec("crimson", "Red Depth", 0.3f, 1.6f, 1.05f),
+          ),
+      ),
     )
 
   private val byId = allShaders.associateBy { it.id }

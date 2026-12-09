@@ -81,6 +81,7 @@ import com.example.model.FontLanguage
 import com.example.model.IntervalApplyMode
 import com.example.model.IntervalEasing
 import com.example.model.MediaClip
+import com.example.model.PipBgRemoveMode
 import com.example.model.PipClip
 import com.example.model.ShaderEventBlock
 import com.example.model.TextElement
@@ -143,7 +144,7 @@ fun ShaderPickerSheet(
         Column {
           Text("Shader FX & Shake", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
           Text(
-            "${ShaderLibrary.allShaders.size} effects (29 GLSL shaders + Shake)",
+            "${ShaderLibrary.allShaders.size} effects (29 shaders + Shake & Blood Drip)",
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary,
           )
@@ -943,7 +944,143 @@ fun TextEditorSheet(
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun PipImportSheet(
+  bgRemoveEnabled: Boolean,
+  bgRemoveMode: PipBgRemoveMode,
+  onToggleBgRemove: (Boolean) -> Unit,
+  onSelectMode: (PipBgRemoveMode) -> Unit,
+  onChooseMedia: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    containerColor = StudioSurface,
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 16.dp)
+          .padding(bottom = 28.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text("Add PIP Overlay", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+          Text(
+            "Choose a photo or video overlay with optional background removal",
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextSecondary,
+          )
+        }
+        IconButton(onClick = onDismiss) {
+          Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
+        }
+      }
+
+      Spacer(modifier = Modifier.height(12.dp))
+
+      Column(
+        modifier =
+          Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(StudioSurfaceElevated)
+            .border(
+              1.dp,
+              if (bgRemoveEnabled) PrismCyan.copy(alpha = 0.7f) else StudioBorder,
+              RoundedCornerShape(14.dp),
+            )
+            .clickable { onToggleBgRemove(!bgRemoveEnabled) }
+            .testTag("pip_import_bg_remove_toggle")
+            .padding(14.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Background Removal",
+              style = MaterialTheme.typography.titleMedium,
+              color = if (bgRemoveEnabled) PrismCyan else TextPrimary,
+            )
+            Text(
+              text =
+                if (bgRemoveEnabled) "ON • Cut out backdrop automatically"
+                else "OFF • Keep original background",
+              style = MaterialTheme.typography.bodyMedium,
+              color = if (bgRemoveEnabled) PrismEmerald else TextSecondary,
+            )
+          }
+          Spacer(modifier = Modifier.width(8.dp))
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+              modifier =
+                Modifier.clip(RoundedCornerShape(8.dp))
+                  .background(if (bgRemoveEnabled) PrismCyan.copy(alpha = 0.2f) else StudioSurface)
+                  .border(1.dp, if (bgRemoveEnabled) PrismCyan else StudioBorder, RoundedCornerShape(8.dp))
+                  .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+              Text(
+                text = if (bgRemoveEnabled) "ON" else "OFF",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (bgRemoveEnabled) PrismCyan else TextMuted,
+              )
+            }
+            Switch(
+              checked = bgRemoveEnabled,
+              onCheckedChange = onToggleBgRemove,
+              colors = SwitchDefaults.colors(checkedThumbColor = StudioBg, checkedTrackColor = PrismCyan),
+            )
+          }
+        }
+
+        if (bgRemoveEnabled) {
+          Spacer(modifier = Modifier.height(10.dp))
+          Text("Backdrop Type", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+          Spacer(modifier = Modifier.height(6.dp))
+          FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            PipBgRemoveMode.entries.forEach { mode ->
+              FilterChip(
+                selected = bgRemoveMode == mode,
+                onClick = { onSelectMode(mode) },
+                label = { Text(mode.label) },
+                colors = FilterChipDefaults.filterChipColors(
+                  selectedContainerColor = PrismCyan.copy(alpha = 0.2f),
+                  selectedLabelColor = PrismCyan,
+                ),
+              )
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(16.dp))
+
+      Button(
+        onClick = onChooseMedia,
+        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("pip_import_choose_media_button"),
+        colors = ButtonDefaults.buttonColors(containerColor = PrismCyan, contentColor = StudioBg),
+        shape = RoundedCornerShape(12.dp),
+      ) {
+        Text("Choose Photo or Video", fontWeight = FontWeight.Bold)
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PipParamsSheet(
   pip: PipClip,
@@ -974,6 +1111,104 @@ fun PipParamsSheet(
         }
       }
       Text("Tip: Drag PIP directly on the video preview to reposition.", style = MaterialTheme.typography.bodyMedium, color = PrismCyan)
+      Spacer(modifier = Modifier.height(10.dp))
+
+      Column(
+        modifier =
+          Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(StudioSurfaceElevated)
+            .border(
+              1.dp,
+              if (pip.bgRemoveEnabled) PrismCyan.copy(alpha = 0.65f) else StudioBorder,
+              RoundedCornerShape(12.dp),
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+      ) {
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .clickable {
+                val next = !pip.bgRemoveEnabled
+                onUpdate(
+                  pip.copy(
+                    bgRemoveEnabled = next,
+                    borderWidth = if (next && pip.borderWidth <= 2.5f) 0f else pip.borderWidth,
+                  ),
+                )
+              }
+              .testTag("pip_params_bg_remove_toggle"),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Background Removal",
+              style = MaterialTheme.typography.labelMedium,
+              color = if (pip.bgRemoveEnabled) PrismCyan else TextPrimary,
+            )
+            Text(
+              text =
+                if (pip.bgRemoveEnabled) "ON • Removing ${pip.bgRemoveMode.label}"
+                else "OFF • Full rectangular overlay",
+              style = MaterialTheme.typography.bodySmall,
+              color = if (pip.bgRemoveEnabled) PrismEmerald else TextSecondary,
+            )
+          }
+          Spacer(modifier = Modifier.width(8.dp))
+          Switch(
+            checked = pip.bgRemoveEnabled,
+            onCheckedChange = { enabled ->
+              onUpdate(
+                pip.copy(
+                  bgRemoveEnabled = enabled,
+                  borderWidth = if (enabled && pip.borderWidth <= 2.5f) 0f else pip.borderWidth,
+                ),
+              )
+            },
+            colors = SwitchDefaults.colors(checkedThumbColor = StudioBg, checkedTrackColor = PrismCyan),
+          )
+        }
+
+        if (pip.bgRemoveEnabled) {
+          Spacer(modifier = Modifier.height(8.dp))
+          FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            PipBgRemoveMode.entries.forEach { mode ->
+              FilterChip(
+                selected = pip.bgRemoveMode == mode,
+                onClick = { onUpdate(pip.copy(bgRemoveMode = mode)) },
+                label = { Text(mode.label) },
+                colors = FilterChipDefaults.filterChipColors(
+                  selectedContainerColor = PrismCyan.copy(alpha = 0.2f),
+                  selectedLabelColor = PrismCyan,
+                ),
+              )
+            }
+          }
+          Spacer(modifier = Modifier.height(4.dp))
+          LabeledSlider(
+            label = "Removal Sensitivity",
+            value = pip.bgRemoveThreshold,
+            min = 0.05f,
+            max = 0.75f,
+            formatValue = { "${(it * 100).toInt()}%" },
+            onValueChange = { onUpdate(pip.copy(bgRemoveThreshold = it)) },
+          )
+          LabeledSlider(
+            label = "Edge Softness",
+            value = pip.bgRemoveFeather,
+            min = 0.01f,
+            max = 0.30f,
+            formatValue = { "${(it * 100).toInt()}%" },
+            onValueChange = { onUpdate(pip.copy(bgRemoveFeather = it)) },
+          )
+        }
+      }
+
       Spacer(modifier = Modifier.height(10.dp))
       LayerEffectsSelectorCard(
         label = "Affected by Events / Effects",

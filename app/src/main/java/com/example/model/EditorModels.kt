@@ -102,6 +102,13 @@ data class MediaClip(
     isLayerAffectedByShader(affectedByEffects, allowedEffectIds, shaderEventId)
 }
 
+enum class PipBgRemoveMode(val label: String, val shaderModeIndex: Float) {
+  AUTO("Auto Edge", 0f),
+  DARK("Black BG", 1f),
+  LIGHT("White BG", 2f),
+  CHROMA_GREEN("Green Screen", 3f),
+}
+
 data class PipClip(
   val id: String = UUID.randomUUID().toString(),
   val name: String,
@@ -123,6 +130,10 @@ data class PipClip(
   val fadeOutMs: Long = 200L,
   val affectedByEffects: Boolean = true,
   val allowedEffectIds: Set<String>? = null,
+  val bgRemoveEnabled: Boolean = false,
+  val bgRemoveMode: PipBgRemoveMode = PipBgRemoveMode.AUTO,
+  val bgRemoveThreshold: Float = 0.28f,
+  val bgRemoveFeather: Float = 0.10f,
 ) {
   val endTimeMs: Long
     get() = startTimeMs + durationMs

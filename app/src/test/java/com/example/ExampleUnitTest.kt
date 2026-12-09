@@ -4,11 +4,13 @@ import com.example.model.CompositionLayer
 import com.example.model.IntervalApplyMode
 import com.example.model.IntervalEasing
 import com.example.model.MediaClip
+import com.example.model.PipBgRemoveMode
 import com.example.model.PipClip
 import com.example.model.ShaderEventBlock
 import com.example.model.TextElement
 import com.example.model.VideoProject
 import com.example.model.buildCompositionPlan
+import com.example.shader.ShaderLibrary
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -128,5 +130,29 @@ class ExampleUnitTest {
     // Group 2 is Text with both fx1 & fx2
     assertEquals(listOf(CompositionLayer.Text(text)), groups[2].layers)
     assertEquals(listOf("fx1", "fx2"), groups[2].shaders.map { it.id })
+  }
+
+  @Test
+  fun `blood drip shader is registered with its parameters`() {
+    assertEquals(31, ShaderLibrary.allShaders.size)
+    val bloodDrip = ShaderLibrary.get("blood_drip")
+    assertEquals("blood_drip", bloodDrip.id)
+    assertEquals("Blood Drip", bloodDrip.displayName)
+    assertEquals("shaders/blood_drip.frag", bloodDrip.assetFile)
+    assertEquals(listOf("intensity", "refraction", "crimson"), bloodDrip.params.map { it.key })
+  }
+
+  @Test
+  fun `pip clip background removal defaults and modes are configured`() {
+    val defaultPip = PipClip(name = "sticker", localPath = "/tmp/s.png", isVideo = false)
+    assertFalse(defaultPip.bgRemoveEnabled)
+    assertEquals(PipBgRemoveMode.AUTO, defaultPip.bgRemoveMode)
+    assertEquals(0.28f, defaultPip.bgRemoveThreshold, 0.0001f)
+    assertEquals(0.10f, defaultPip.bgRemoveFeather, 0.0001f)
+
+    assertEquals(0f, PipBgRemoveMode.AUTO.shaderModeIndex, 0.0001f)
+    assertEquals(1f, PipBgRemoveMode.DARK.shaderModeIndex, 0.0001f)
+    assertEquals(2f, PipBgRemoveMode.LIGHT.shaderModeIndex, 0.0001f)
+    assertEquals(3f, PipBgRemoveMode.CHROMA_GREEN.shaderModeIndex, 0.0001f)
   }
 }

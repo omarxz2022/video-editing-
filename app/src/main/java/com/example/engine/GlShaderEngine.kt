@@ -165,6 +165,10 @@ class GlShaderEngine(private val context: Context) {
     borderB: Float,
     pipAspect: Float,
     canvasAspect: Float,
+    bgRemoveEnabled: Boolean = false,
+    bgRemoveMode: Float = 0f,
+    bgRemoveThreshold: Float = 0.28f,
+    bgRemoveFeather: Float = 0.10f,
   ) {
     GLES30.glEnable(GLES30.GL_BLEND)
     GLES30.glBlendFuncSeparate(
@@ -187,6 +191,10 @@ class GlShaderEngine(private val context: Context) {
     GLES30.glUniform3f(GLES30.glGetUniformLocation(pipCompositeProgram, "uBorderColor"), borderR, borderG, borderB)
     GLES30.glUniform1f(GLES30.glGetUniformLocation(pipCompositeProgram, "uPipAspect"), pipAspect)
     GLES30.glUniform1f(GLES30.glGetUniformLocation(pipCompositeProgram, "uCanvasAspect"), canvasAspect)
+    GLES30.glUniform1f(GLES30.glGetUniformLocation(pipCompositeProgram, "uBgRemoveEnabled"), if (bgRemoveEnabled) 1f else 0f)
+    GLES30.glUniform1f(GLES30.glGetUniformLocation(pipCompositeProgram, "uBgRemoveMode"), bgRemoveMode)
+    GLES30.glUniform1f(GLES30.glGetUniformLocation(pipCompositeProgram, "uBgRemoveThreshold"), bgRemoveThreshold)
+    GLES30.glUniform1f(GLES30.glGetUniformLocation(pipCompositeProgram, "uBgRemoveFeather"), bgRemoveFeather)
     drawQuad(pipCompositeProgram)
     GLES30.glDisable(GLES30.GL_BLEND)
   }
@@ -528,6 +536,10 @@ class GlShaderEngine(private val context: Context) {
       uniform vec3 uBorderColor;
       uniform float uPipAspect;
       uniform float uCanvasAspect;
+      uniform float uBgRemoveEnabled;
+      uniform float uBgRemoveMode;
+      uniform float uBgRemoveThreshold;
+      uniform float uBgRemoveFeather;
       out vec4 fragColor;
 
       float roundedBoxSDF(vec2 p, vec2 b, float r) {
@@ -568,7 +580,49 @@ class GlShaderEngine(private val context: Context) {
           vec2 pipUV = (d / (halfSize * 2.0)) + 0.5;
           if (uFlipY > 0.5) pipUV.y = 1.0 - pipUV.y;
           vec4 tex = texture(bitmap, clamp(pipUV, 0.0, 1.0));
-          fragColor = vec4(tex.rgb, tex.a * uOpacity);
+          vec3 outRgb = tex.rgb;
+          float keyAlpha = 1.0;
+
+          if (uBgRemoveEnabled > 0.5) {
+              float thr = clamp(uBgRemoveThreshold, 0.03, 0.90);
+              float fth = clamp(uBgRemoveFeather, 0.01, 0.40);
+              if (uBgRemoveMode < 0.5) {
+                  vec3 c0 = texture(bitmap, vec2(0.02, 0.02)).rgb;
+                  vec3 c1 = texture(bitmap, vec2(0.98, 0.02)).rgb;
+                  vec3 c2 = texture(bitmap, vec2(0.02, 0.98)).rgb;
+                  vec3 c3 = texture(bitmap, vec2(0.98, 0.98)).rgb;
+                  vec3 c4 = texture(bitmap, vec2(0.50, 0.02)).rgb;
+                  vec3 c5 = texture(bitmap, vec2(0.50, 0.98)).rgb;
+                  float minD = min(
+                      min(distance(tex.rgb, c0), distance(tex.rgb, c1)),
+                      min(min(distance(tex.rgb, c2), distance(tex.rgb, c3)),
+                          min(distance(tex.rgb, c4), distance(tex.rgb, c5)))
+                  );
+                  float normD = minD / 1.73205;
+                  keyAlpha = smoothstep(thr * 0.55, thr * 0.55 + fth, normD);
+              } else if (uBgRemoveMode < 1.5) {
+                  float lum = max(dot(tex.rgb, vec3(0.299, 0.587, 0.114)), max(tex.r, max(tex.g, tex.b)) * 0.85);
+                  keyAlpha = smoothstep(thr * 0.45, thr * 0.45 + fth, lum);
+              } else if (uBgRemoveMode < 2.5) {
+                  float minCh = min(tex.r, min(tex.g, tex.b));
+                  float maxCh = max(tex.r, max(tex.g, tex.b));
+                  float score = max(1.0 - minCh, (maxCh - minCh) * 1.4);
+                  keyAlpha = smoothstep(thr * 0.45, thr * 0.45 + fth, score);
+              } else {
+                  float greenExcess = tex.g - max(tex.r, tex.b);
+                  keyAlpha = 1.0 - smoothstep(thr * 0.35 - fth * 0.4, thr * 0.35 + fth * 0.6, greenExcess);
+                  float maxRB = max(tex.r, tex.b);
+                  if (outRgb.g > maxRB) {
+                      outRgb.g = mix(outRgb.g, maxRB, clamp(1.0 - keyAlpha + 0.35, 0.0, 1.0));
+                  }
+              }
+          }
+
+          float finalA = tex.a * uOpacity * keyAlpha;
+          if (finalA <= 0.002) {
+              discard;
+          }
+          fragColor = vec4(outRgb, finalA);
       }
     """
 

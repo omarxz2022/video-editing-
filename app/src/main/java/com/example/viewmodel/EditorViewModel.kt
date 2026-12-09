@@ -13,6 +13,7 @@ import com.example.model.AspectRatioPreset
 import com.example.model.AudioTrackClip
 import com.example.model.ExportResolution
 import com.example.model.MediaClip
+import com.example.model.PipBgRemoveMode
 import com.example.model.PipClip
 import com.example.model.ShaderEventBlock
 import com.example.model.TextElement
@@ -31,6 +32,7 @@ enum class EditorSheet {
   SHADER_PICKER,
   SHADER_PARAMS,
   TEXT_EDITOR,
+  PIP_PICKER,
   PIP_PARAMS,
   MAIN_CLIP_PARAMS,
   AUDIO_PARAMS,
@@ -269,7 +271,11 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
-  fun importPipMedia(uri: Uri) {
+  fun importPipMedia(
+    uri: Uri,
+    bgRemoveEnabled: Boolean = false,
+    bgRemoveMode: PipBgRemoveMode = PipBgRemoveMode.AUTO,
+  ) {
     val proj = _currentProject.value ?: return
     viewModelScope.launch {
       _isImporting.value = true
@@ -284,6 +290,9 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
               startTimeMs = startAt,
               durationMs = info.durationMs.coerceAtMost(6000L).coerceAtLeast(1500L),
               sourceDurationMs = info.durationMs,
+              borderWidth = if (bgRemoveEnabled) 0f else 2f,
+              bgRemoveEnabled = bgRemoveEnabled,
+              bgRemoveMode = bgRemoveMode,
             )
           mutateProject(recordUndo = true) { it.copy(pipClips = it.pipClips + clip) }
           select(TimelineSelection.PipClipSelected(clip.id), openInspector = true)

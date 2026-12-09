@@ -359,6 +359,10 @@ class VideoPreviewRenderer(
         borderB = bb,
         pipAspect = src.videoAspect,
         canvasAspect = canvasAspect,
+        bgRemoveEnabled = clip.bgRemoveEnabled,
+        bgRemoveMode = clip.bgRemoveMode.shaderModeIndex,
+        bgRemoveThreshold = clip.bgRemoveThreshold,
+        bgRemoveFeather = clip.bgRemoveFeather,
       )
     } else {
       val (texId, imgAspect) = getOrLoadImageTexture(clip.localPath) ?: return
@@ -377,6 +381,10 @@ class VideoPreviewRenderer(
         borderB = bb,
         pipAspect = imgAspect,
         canvasAspect = canvasAspect,
+        bgRemoveEnabled = clip.bgRemoveEnabled,
+        bgRemoveMode = clip.bgRemoveMode.shaderModeIndex,
+        bgRemoveThreshold = clip.bgRemoveThreshold,
+        bgRemoveFeather = clip.bgRemoveFeather,
       )
     }
   }

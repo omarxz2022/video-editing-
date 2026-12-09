@@ -53,8 +53,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,8 +75,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.R
 import com.example.engine.VideoPreviewRenderer
+import com.example.model.PipBgRemoveMode
 import com.example.model.TimelineSelection
 import com.example.model.VideoProject
+import com.example.shader.ShaderLibrary
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.PrismAmber
 import com.example.ui.theme.PrismCrimson
@@ -114,13 +118,18 @@ fun StudioEditorScreen(
     }
   }
 
+  var pendingPipBgRemove by remember { mutableStateOf(false) }
+  var pendingPipBgRemoveMode by remember { mutableStateOf(PipBgRemoveMode.AUTO) }
+
   val mainMediaPicker =
     rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
       if (uri != null) viewModel.importMainMedia(uri)
     }
   val pipMediaPicker =
     rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-      if (uri != null) viewModel.importPipMedia(uri)
+      if (uri != null) {
+        viewModel.importPipMedia(uri, pendingPipBgRemove, pendingPipBgRemoveMode)
+      }
     }
   val audioPicker =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -451,11 +460,7 @@ fun StudioEditorScreen(
             label = "PIP",
             tint = TrackPipColor,
             testTag = "dock_add_pip",
-            onClick = {
-              pipMediaPicker.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
-              )
-            },
+            onClick = { viewModel.openSheet(EditorSheet.PIP_PICKER) },
           )
           DockActionButton(
             icon = Icons.Default.Title,
@@ -466,7 +471,7 @@ fun StudioEditorScreen(
           )
           DockActionButton(
             icon = Icons.Default.AutoFixHigh,
-            label = "FX / 29",
+            label = "FX / ${ShaderLibrary.allShaders.size}",
             tint = TrackShaderColor,
             testTag = "dock_add_fx",
             onClick = { viewModel.openSheet(EditorSheet.SHADER_PICKER) },
@@ -528,6 +533,21 @@ fun StudioEditorScreen(
           onDismiss = { viewModel.openSheet(EditorSheet.NONE) },
         )
       }
+    }
+    EditorSheet.PIP_PICKER -> {
+      PipImportSheet(
+        bgRemoveEnabled = pendingPipBgRemove,
+        bgRemoveMode = pendingPipBgRemoveMode,
+        onToggleBgRemove = { pendingPipBgRemove = it },
+        onSelectMode = { pendingPipBgRemoveMode = it },
+        onChooseMedia = {
+          viewModel.openSheet(EditorSheet.NONE)
+          pipMediaPicker.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+          )
+        },
+        onDismiss = { viewModel.openSheet(EditorSheet.NONE) },
+      )
     }
     EditorSheet.PIP_PARAMS -> {
       val sel = selection as? TimelineSelection.PipClipSelected

@@ -499,6 +499,10 @@ class VideoExporter(private val context: Context) {
         borderB = bb,
         pipAspect = aspect,
         canvasAspect = canvasAspect,
+        bgRemoveEnabled = clip.bgRemoveEnabled,
+        bgRemoveMode = clip.bgRemoveMode.shaderModeIndex,
+        bgRemoveThreshold = clip.bgRemoveThreshold,
+        bgRemoveFeather = clip.bgRemoveFeather,
       )
       return texId
     } else {
@@ -525,6 +529,10 @@ class VideoExporter(private val context: Context) {
         borderB = bb,
         pipAspect = aspect,
         canvasAspect = canvasAspect,
+        bgRemoveEnabled = clip.bgRemoveEnabled,
+        bgRemoveMode = clip.bgRemoveMode.shaderModeIndex,
+        bgRemoveThreshold = clip.bgRemoveThreshold,
+        bgRemoveFeather = clip.bgRemoveFeather,
       )
       return reusableVideoTexId
     }

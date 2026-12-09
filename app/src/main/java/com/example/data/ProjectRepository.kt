@@ -12,6 +12,7 @@ import com.example.model.AudioTrackClip
 import com.example.model.IntervalApplyMode
 import com.example.model.IntervalEasing
 import com.example.model.MediaClip
+import com.example.model.PipBgRemoveMode
 import com.example.model.PipClip
 import com.example.model.ShaderEventBlock
 import com.example.model.TextElement
@@ -275,6 +276,10 @@ class ProjectRepository(private val context: Context) {
               put("fadeOutMs", c.fadeOutMs)
               put("affectedByEffects", c.affectedByEffects)
               c.allowedEffectIds?.let { ids -> put("allowedEffectIds", JSONArray(ids.toList())) }
+              put("bgRemoveEnabled", c.bgRemoveEnabled)
+              put("bgRemoveMode", c.bgRemoveMode.name)
+              put("bgRemoveThreshold", c.bgRemoveThreshold.toDouble())
+              put("bgRemoveFeather", c.bgRemoveFeather.toDouble())
             },
           )
         }
@@ -406,6 +411,8 @@ class ProjectRepository(private val context: Context) {
     val pipClips =
       (0 until pipArr.length()).map { i ->
         val o = pipArr.getJSONObject(i)
+        val bgModeName = o.optString("bgRemoveMode", PipBgRemoveMode.AUTO.name)
+        val bgMode = runCatching { PipBgRemoveMode.valueOf(bgModeName) }.getOrDefault(PipBgRemoveMode.AUTO)
         PipClip(
           id = o.getString("id"),
           name = o.getString("name"),
@@ -427,6 +434,10 @@ class ProjectRepository(private val context: Context) {
           fadeOutMs = o.optLong("fadeOutMs", 200L),
           affectedByEffects = o.optBoolean("affectedByEffects", true),
           allowedEffectIds = readOptionalStringSet(o, "allowedEffectIds"),
+          bgRemoveEnabled = o.optBoolean("bgRemoveEnabled", false),
+          bgRemoveMode = bgMode,
+          bgRemoveThreshold = o.optDouble("bgRemoveThreshold", 0.28).toFloat(),
+          bgRemoveFeather = o.optDouble("bgRemoveFeather", 0.10).toFloat(),
         )
       }
 
